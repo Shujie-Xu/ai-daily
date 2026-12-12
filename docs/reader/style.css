@@ -2,7 +2,7 @@
   color-scheme:light;
   scroll-padding-top:86px;
   --base:#f2f2f7; --stock:#efeff4; --paper:#fff; --ink:#151517; --text:#46464c; --muted:#717179; --hint:#8a8a93;
-  --rule:#24242a1c; --hover:#75758014; --accent:#eb2046; --warn:#c52520;
+  --rule:#24242a1c; --hover:#75758014; --accent:#d83d1e; --warn:#c52520;
   --glass:#ffffffd9; --edge:#ffffffdb; --bar:74px;
   --float:inset 0 0 0 1px var(--edge),0 2px 8px #15152309,0 7px 28px #15152310;
   --rail:clamp(224px,19.6vw,284px); --pad:clamp(26px,3.2vw,54px); --radius:20px;
@@ -13,7 +13,7 @@
 :root[data-theme=dark] {
   color-scheme:dark;
   --base:#050506; --stock:#2c2c2e; --paper:#1c1c1e; --ink:#fafafa; --text:#d4d4d9; --muted:#a2a2ab; --hint:#9a9a9e;
-  --rule:#ffffff22; --hover:#ffffff12; --accent:#ff526b; --warn:#ff746c;
+  --rule:#ffffff22; --hover:#ffffff12; --accent:#ff7451; --warn:#ff746c;
   --glass:#202023ea; --edge:#ffffff21;
 }
 * { box-sizing:border-box }
@@ -35,14 +35,14 @@ a { color:inherit; text-decoration:none }
 .line,header,.tools,.brand,.issuebar,.issuebar label,.meta,.reading a,.byline { display:flex; align-items:center }
 .line { gap:10px; justify-content:space-between }
 .primary { background:var(--accent); color:white; font-weight:600; padding:0 20px }
-[data-theme=dark] .primary { background:#d31b40 }
+[data-theme=dark] .primary { background:#c93816 }
 .center { display:flex; margin:auto }
 [hidden] { display:none!important }
 button { transition:background .18s,color .18s,transform .24s cubic-bezier(.2,.8,.2,1) }
 
 header { height:var(--bar); padding:0 20px; justify-content:space-between; z-index:5 }
-.brand { gap:5px; font-size:34px; line-height:1; letter-spacing:-.057em; font-weight:780 }
-.brand img { height:.86em }
+.brand { gap:6px; font-size:28px; line-height:1; letter-spacing:-.05em; font-weight:700 }
+.brand img { width:31px; height:31px }
 .more,.tools button,.toolbar button,.issuebar button,.mark,.shelf-title button,.source>button:last-of-type,dialog .line button[aria-label] { flex:none; width:42px; padding:0 }
 .more { margin-right:-8px }
 nav { z-index:4; position:fixed }

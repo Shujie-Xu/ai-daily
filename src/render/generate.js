@@ -519,13 +519,15 @@ if (require.main === module) {
   const result = generate(data);
   console.log('🌐 Output:', result.latestFile);
 
-  if (shouldPush) {
-    pushDocsToGhPages(OUTPUT_DIR, result.date);
-  }
+  if (shouldPush) pushDocsToGhPages(OUTPUT_DIR, result.date);
+  else buildFeeds(OUTPUT_DIR);
+}
+
+function buildFeeds(dir) {
+  require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'feeds.mjs'), dir], { stdio: 'inherit' });
 }
 
 // Publish docs/ to the gh-pages branch via a temporary git worktree.
-// Keeps main free of generated artifacts; gh-pages holds only the site.
 function pushDocsToGhPages(docsDir, date) {
   const { execSync } = require('child_process');
   const os = require('os');
@@ -561,6 +563,7 @@ function pushDocsToGhPages(docsDir, date) {
       console.log(`📇 rebuilt manifest + archive.js: ${entries.length} dates`);
     }
 
+    buildFeeds(path.join(wt, 'docs'));
     sh(`git -C "${wt}" add docs/`);
     const dirty = execSync(`git -C "${wt}" status --porcelain`).toString().trim();
     if (!dirty) {

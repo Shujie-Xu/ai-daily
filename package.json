@@ -5,6 +5,7 @@
   "type": "commonjs",
   "private": true,
   "scripts": {
+    "feeds": "node src/render/feeds.mjs",
     "fetch": "node src/fetch/search.js",
     "fetch:rss": "node src/fetch/rss.js",
     "fetch:weak": "node src/fetch/weak-signal.js",

@@ -7,7 +7,8 @@ on:
       - 'docs/data/**'
       - 'docs/index.html'
       - 'src/reader/**'
-      - 'src/core.mjs'
+      - 'src/*.mjs'
+      - 'package-lock.json'
       - 'src/render/feeds.mjs'
       - '.github/workflows/feeds.yml'
 
@@ -32,6 +33,11 @@ jobs:
           sparse-checkout: |
             docs/data
             docs/reader
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts && npm test
       - name: Build feeds from the published archive
         env:
           GH_TOKEN: ${{ github.token }}

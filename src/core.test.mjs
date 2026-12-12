@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { extractArticle } from './fetch/parallel.js';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
@@ -130,6 +131,16 @@ test('inline photography keeps its place, caption and alt text across a JSON bri
   }
 });
 
+test('secondary stories retain their full titles alongside edition headings', () => {
+  const title = 'Zoox联合创始人推出变形配送机器人Roobot：主打零配送费商业模式';
+  const articles = [{title:'Lead'}, {title}];
+  const {items} = normalize({title:'Daily', items:edition({date, articles},source)}, source);
+  const story = items[1];
+  assert.equal(story.subhead, '主打零配送费商业模式');
+  assert.equal(story.headline + '：' + story.subhead, title);
+  assert.equal(article(story).title, title);
+});
+
 test('daily editions pass through only the corresponding article image', () => {
   const articles = [{title:'A',image:'https://news.example/a.jpg'}, {title:'B'}, {title:'C',image:'data:image/jpeg,foo'}];
   const items = edition({date,articles},source);
@@ -153,4 +164,19 @@ test('home selects only the newest undivided entry, using source order for ties'
   assert.equal(layout(entries).sections.flatMap(s => s.items).length, 3);
   assert.equal(latest(entries.map(a => ({...a, time:0}))).leadId, entries[0].id);
   assert.deepEqual(latest([]).sections, []);
+});
+
+test('the daily publisher accepts only an article’s own declared image', () => {
+  const url = 'https://journal.example/post';
+  const photo = (image, page = url, type = 'article') => extractArticle(
+    `<meta property="og:type" content="${type}"><link rel="canonical" href="${page}">
+    <meta property="og:image" content="${image}"><article>Text from the original story.</article>`, url);
+  assert.deepEqual(photo('/news/shot.jpg', url+'/'), {
+    text: 'Text from the original story.', image:'https://journal.example/news/shot.jpg',
+  });
+  assert.equal(photo('/news/shot.jpg', url+'-other').image, undefined);
+  assert.equal(photo('/news/shot.jpg', url, 'website').image, undefined);
+  for (const src of ['/arxiv-logo-fb.png', 'https://[', 'javascript:alert(1)', '']) {
+    assert.equal(photo(src).image, undefined);
+  }
 });

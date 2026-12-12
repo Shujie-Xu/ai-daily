@@ -60,7 +60,7 @@ dedup: N in → M out
 npm run fetch:bodies -- tmp/final-candidates.json
 ```
 
-parallel.js 并行抓每条 url 的正文（提取 `<article>/<main>`，最多 10KB），**原地** 给 final-candidates 加 `body_text`。失败的留空字符串。放在 dedup 之后做 = 不浪费抓后面会被淘汰掉的文章。
+parallel.js 并行抓每条 url 的正文（提取 `<article>/<main>`，最多 10KB），**原地** 给 final-candidates 加 `body_text`。失败的留空字符串。原报道声明了可用的文章配图时，脚本会补充缺失的 `image`。放在 dedup 之后做 = 不浪费抓后面会被淘汰掉的文章。
 
 ## 5. 按 schema 写作 — 外包给 poet（中文写作专员）
 

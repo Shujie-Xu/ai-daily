@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -57,6 +58,12 @@ await build({
   entryPoints: [fileURLToPath(new URL('../core.mjs', import.meta.url))],
   outfile: path.join(root, 'core.mjs'), bundle: true, format: 'esm', minify: true, target: 'es2020',
 });
+
+// Publish one consistent set of resources even when Pages caches each URL separately.
+const versioned = file => path.basename(file) + '?v=' + createHash('sha256').update(read(file)).digest('hex').slice(0,12);
+write('reader/app.js', read('reader/app.js').replace('../core.mjs', '../' + versioned('core.mjs')));
+write('reader/index.html', read('reader/index.html').replace(/"(style\.css|app\.js|mark\.svg)"/g,
+  (_, file) => '"' + versioned('reader/' + file) + '"'));
 
 // Older publishing clients still send their own copy of the homepage.
 const home = read('index.html');

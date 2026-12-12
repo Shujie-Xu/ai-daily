@@ -12,8 +12,8 @@ const categories = {
 export function edition({ date, editTime, articles }, base) {
   const time = editTime?.match(/\b([01]\d|2[0-3]):[0-5]\d\b/)?.[0] || '00:00';
   const published = new Date(`${date}T${time}:00+08:00`).toISOString();
-  return articles.map((a, index) => {
-    const split = index === 0 && a.title.match(/^([^：]{10,})：(.{8,})$/);
+  return articles.map(a => {
+    const split = a.title.match(/^([^：]{10,})：(.{8,})$/);
     const score = a.heat > 5 ? a.heat / 20 : a.heat;
     const category = a.categories?.[0];
     const url = a.best_url || a.url;

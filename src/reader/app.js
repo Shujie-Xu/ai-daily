@@ -5,13 +5,14 @@ const main = $('main'), panel = $('#panel');
 const base = new URL('../', location.href);
 const daily = new URL('feed.json', base).href;
 const icons = {
-  首页:'M3 5.8Q3 3 5.8 3h12.4Q21 3 21 5.8v12.4q0 2.8-2.8 2.8H5.8Q3 21 3 18.2Z M3 9h18M10 9v12',
-  书架:'M6 3h12M4 6.5h16M2 12q0-2 2-2h16q2 0 2 2v7q0 2-2 2H4q-2 0-2-2Z',
+  首页:'M3 5.5Q3 4 4.5 4H10q1.5 0 1.5 1.5v13Q11.5 20 10 20H4.5Q3 20 3 18.5ZM15.5 5.2q0-1.2 1.2-1.2h3.1Q21 4 21 5.2v3.6q0 1.2-1.2 1.2h-3.1q-1.2 0-1.2-1.2ZM15.5 14H21m-5.5 4.8H21',
+  书架:'M3 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1H4q-1 0-1-1ZM10.5 4v16M14 6q-.3-1.1.8-1.4l2.1-.6q1-.2 1.3.8l3.3 13.4q.2 1-.8 1.2l-2.2.6q-1 .2-1.2-.8Z',
   收藏:'M5.2 6q0-3 3-3h7.6q3 0 3 3v13.9q0 1.7-1.5.8l-4.4-2.9q-.9-.6-1.8 0l-4.4 2.9q-1.5.9-1.5-.8Z',
   search:'M17.6 10.4a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 1 1 14.4 0Zm-2.1 5.1L21 21',
   more:'M5 12h.01M12 12h.01M19 12h.01',
   theme:'M20.9 14.3A9.2 9.2 0 0 1 9.7 3.1a9 9 0 1 0 11.2 11.2Z',
   sun:'M16.4 12a4.4 4.4 0 1 1-8.8 0 4.4 4.4 0 1 1 8.8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
+  type:'M2 19l4-10 4 10m-6.5-3.5h5M11 19l5.5-15L22 19m-9-5h7',
   add:'M12 4v16M4 12h16', close:'M6.5 6.5l11 11M17.5 6.5l-11 11',
   refresh:'M20.2 9A8.6 8.6 0 1 0 20 16M20.2 3.8V9H15',
   rss:'M4 4c8.8 0 16 7.2 16 16M4 10a10 10 0 0 1 10 10M7 18.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
@@ -23,11 +24,12 @@ const icons = {
 };
 const icon = name => `<svg aria-hidden="true" class="i-${name}" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const headline = title => esc(title).replace(/[a-z0-9.]+(?:-[a-z0-9.]+)+/gi, '<span>$&</span>');
-function coverTitle(title) {
-  const parts = title.match(/^(.+\p{Script=Han})\s*([A-Za-z][A-Za-z0-9.+-]*(?: [A-Za-z0-9.+-]+){0,3})$/u);
-  return parts && parts[2].length >= 5 && parts[2].length <= 18 && parts[1].length <= 20
-    ? `${headline(parts[1])}<em>${esc(parts[2])}</em>` : headline(title);
+const words = Intl.Segmenter && new Intl.Segmenter('zh', {granularity:'word'});
+function headline(title) {
+  const html = esc(title).replace(/[a-z0-9.]+(?:-[a-z0-9.]+)+/gi, '<span>$&</span>');
+  if (!words) return html;
+  return html.replace(/\p{Script=Han}{2,}/gu, run =>
+    '<span class="han">' + Array.from(words.segment(run), w => w.segment).join('<wbr>') + '</span>');
 }
 const button = (action, title, symbol, extra = '') =>
   `<button data-action="${action}" title="${title}" aria-label="${title}" ${extra}>${icon(symbol)}</button>`;
@@ -81,7 +83,7 @@ document.querySelectorAll('[data-action]').forEach(b => {
 });
 theme(get('dark', matchMedia('(prefers-color-scheme:dark)').matches));
 
-$('nav').innerHTML = tabs.map(t => `<button data-tab="${t}">${icon(t)}<span>${t}</span></button>`).join('');
+$('nav').innerHTML = tabs.map(t => `<button data-tab="${t}" aria-label="${t}">${icon(t)}<span>${t}</span></button>`).join('');
 function navigation() {
   const active = view === '订阅' ? '书架' : view;
   for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.tab === active);
@@ -109,28 +111,29 @@ function list(plan, grouped = false, mast = '') {
   const contents = body ? `<div class="contents ${style}">${body}</div>` : '';
   if (!mast) return contents;
   return `<div class="publication${lead && body ? ' spread' : ''}">
-    <div class="cover">${mast}${lead}</div>${contents}
+    ${mast}${lead}${contents}
   </div>`;
 }
+const photo = item => http(item.image ?? item.media.find(m => m.type === 'image')?.url);
 function story(a, i, grouped, lead) {
   const domain = http(a.url) ? new URL(a.url).hostname.replace(/^www\./,'') : '';
   let meta = [sourceName(a.source) || a.publisher, a.category];
-  if (grouped) meta = [a.category,domain];
+  if (grouped) meta = [domain,a.category];
   else if (view === '订阅') {
     const time = a.time && new Date(a.time);
     meta = [a.category, time && (lead ? format(time) : time.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))];
   }
-  const image = !compact && http(a.image ?? a.media.find(m => m.type === 'image')?.url);
-  const title = lead && a.headline || a.title;
-  const summary = !compact && (lead ? !a.subhead : !grouped) ? brief(a) : '';
+  const image = !compact && photo(a);
+  const title = !compact && a.headline || a.title;
+  const summary = a.subhead || brief(a);
+  const showSummary = !compact && (lead || !grouped || a.subhead) && summary && summary !== title;
   return `<article class="${lead ? 'lead' : ''}">
     <button class="story" data-open="${i}">
-      ${image ? `<img src="${esc(image)}" loading="${lead ? 'eager' : 'lazy'}" decoding="async" alt="">` : ''}
+      ${image ? `<img src="${esc(image)}" loading="${lead && i === 0 ? 'eager' : 'lazy'}" decoding="async" alt="">` : ''}
       <span class="copy">
-        <strong>${lead ? coverTitle(title) : headline(title)}</strong>
-        ${lead && a.subhead ? `<span class="subhead">${esc(a.subhead)}</span>` : ''}
-        ${summary && summary !== title ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
         <span class="meta">${meta.filter(Boolean).map(esc).join('<s>·</s>')}</span>
+        <strong>${headline(title)}</strong>
+        ${showSummary ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
       </span>
     </button>
     ${bookmark(a,i)}
@@ -169,8 +172,10 @@ function render() {
         const feed = feeds.get(s.url);
         const first = latest(feed?.items || []).sections[0]?.items[0];
         const stamp = stampOf(first);
+        const image = first && photo(first);
         return `<div class="source">
           <button data-source="${i}">
+            ${image ? `<img alt="" src="${esc(image)}" loading="lazy">` : ''}
             <span><strong>${esc(s.name)}</strong>
               <small>${esc(first?.title || (s.local ? '本地文件' : new URL(s.url).host))}</small></span>
             <small>${esc(stamp)}</small>
@@ -258,8 +263,14 @@ function go(tab, source, restore = false) {
   if (!restore) scrollTo(0,0);
 }
 window.onpopstate = () => {
+  const {view:tab, selected:url, reading} = history.state || {};
+  if (reading) {
+    const i = rows.findIndex(item => item.id === reading);
+    if (i >= 0) openStory(i, true);
+    return;
+  }
   if (panel.open) panel.close();
-  const {view:tab, selected:url} = history.state || {};
+  if (view === tab && selected === url && date === history.state?.date) return;
   const source = url === daily ? {url} : sources.find(s => s.url === url);
   go(tab && tab !== '订阅' ? tab : '首页', source, true);
 };
@@ -271,6 +282,8 @@ function dialog(html, type = '') {
   panel.scrollTop = 0;
 }
 panel.onclose = () => {
+  if (panel.open) return;
+  if (panel.className === 'detail' && history.state?.reading) history.back();
   document.body.append($('#toast'));
   panel.className = '';
   panel.replaceChildren();
@@ -293,17 +306,40 @@ function block({type, text, url, alt}) {
     case 'audio': return `<audio controls preload="none" src="${src}"></audio>`;
   }
 }
-function openStory(i) {
+const sizes = [16,18,20,23];
+function typography(size, serif) {
+  panel.style.setProperty('--size', sizes[size] + 'px');
+  panel.dataset.serif = serif;
+  panel.querySelectorAll('[data-size]').forEach(b => b.setAttribute('aria-pressed',+b.dataset.size === size));
+  panel.querySelectorAll('[data-serif]').forEach(b => b.setAttribute('aria-pressed',b.dataset.serif === String(serif)));
+}
+function openStory(i, restore = false) {
   current = i;
-  const a = rows[i];
+  const a = rows[i], next = rows[i+1];
+  if (!restore) {
+    const state = {view, selected, date, reading:a.id};
+    if (panel.open) history.replaceState(state,'');
+    else history.pushState(state,'');
+  }
   const story = article(a);
-  dialog(`<div class="line toolbar">${closeBtn}<small>${i+1} / ${rows.length}</small>
-      ${bookmark(a,i)}${button('back','上一篇','prev', i ? '' : 'disabled')}${button('forward','下一篇','next',i+1 === rows.length ? 'disabled' : '')}</div>
+  const split = a.headline && a.subhead && story.title === a.headline + '：' + a.subhead;
+  dialog(`<div class="toolbar" tabindex="-1" autofocus>
+      <div class="line">${closeBtn}<small>${i+1} / ${rows.length}</small>
+        ${button('type','阅读排版','type','aria-controls="typeset" aria-expanded="false"')}
+        ${bookmark(a,i)}${button('back','上一篇','prev', i ? '' : 'disabled')}${button('forward','下一篇','next',next ? '' : 'disabled')}</div>
+      <div id="typeset" hidden>
+        <div role="group" aria-label="正文字号">${sizes.map((n,j)=>`<button data-size="${j}" aria-label="${n} 像素">A</button>`).join('')}</div>
+        <div role="group" aria-label="正文字体"><button data-serif="false">黑体</button><button data-serif="true">宋体</button></div>
+      </div>
+    </div>
     <div class="reading">
       <div class="meta">${[sourceName(a.source) || a.publisher, a.date || (a.time && format(a.time)), a.category].filter(Boolean).map(esc).join('<s>·</s>')}</div>
-      <h1>${headline(story.title)}</h1>
+      <h1>${headline(split ? a.headline : story.title)}</h1>
+      ${split ? `<p class="subhead">${esc(a.subhead)}</p>` : ''}
       <div class="body">${story.blocks.map(block).join('')}</div>
+      ${next ? `<button class="read-next" data-action="forward"><span><small>下一篇</small><strong>${headline(next.title)}</strong></span>${icon('next')}</button>` : ''}
     </div>`,'detail');
+  typography(get('size',1),get('serif',false));
 }
 function errorMessage(e) {
   return e instanceof TypeError ? '连接失败，源站可能限制跨域访问。可下载 XML 或 JSON 后导入。' : e.message;
@@ -426,8 +462,15 @@ function exportList() {
   setTimeout(() => URL.revokeObjectURL(a.href),1000);
 }
 
+document.addEventListener('load', e => {
+  const img = e.target;
+  if (img.matches?.('.lead .story img')) {
+    img.parentElement.style.setProperty('--art', 'url(' + JSON.stringify(img.currentSrc) + ')');
+  }
+}, true);
+
 document.addEventListener('error', e => {
-  if (!e.target.matches?.('.story img,.reading img')) return;
+  if (!e.target.matches?.('.story img,.reading img,.source img')) return;
   e.target.remove();
 }, true);
 
@@ -436,6 +479,14 @@ document.addEventListener('click', e => {
   if (!b || b.disabled) return;
   const { tab, source, action, open, edit:idx, index } = b.dataset;
   if (b.closest('#menu')) $('#menu').hidePopover();
+  if (b.closest('#typeset')) {
+    const size = b.dataset.size == null ? get('size',1) : +b.dataset.size;
+    const serif = b.dataset.serif == null ? get('serif',false) : b.dataset.serif === 'true';
+    save('size',size);
+    save('serif',serif);
+    typography(size,serif);
+    return;
+  }
   if (tab) return go(tab);
   if (source != null) return go(null,sources[source]);
   if (open != null) return openStory(+open);
@@ -467,6 +518,12 @@ document.addEventListener('click', e => {
         catch { toast('已选中，请手动复制'); }
       });
       break;
+    case 'type': {
+      const settings = $('#typeset');
+      settings.hidden = !settings.hidden;
+      b.setAttribute('aria-expanded', !settings.hidden);
+      break;
+    }
     case 'back': openStory(current-1); break;
     case 'forward': openStory(current+1); break;
     case 'bookmark': {

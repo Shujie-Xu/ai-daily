@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * parallel.js — 并行抓取文章 URL 的正文，原地给每条加 body_text 字段
+ * parallel.js — 并行抓取文章 URL 的正文，原地补充 body_text 和原报道声明的配图
  *
  * Input:  tmp/merged.json（数组，每项有 url/best_url）
  * Output: 同一文件（原地写回，给每条加 body_text），除非 --out 指定
@@ -43,7 +43,24 @@ const CONTENT_SELECTORS = [
   '.article', '.post', '.entry', '.content', // bare class names (qbitai uses .article)
 ];
 
-function extractText(html) {
+function articleImage($, url) {
+  const meta = name => $('head meta[property="og:' + name + '"]').first().attr('content')?.trim();
+  const page = meta('url') || $('head link[rel="canonical"]').first().attr('href');
+  const image = meta('image');
+  if (meta('type') !== 'article' || !page || !image) return;
+  let src;
+  try {
+    const canonical = new URL(page, url);
+    if (canonical.href.replace(/\/$/, '') !== url.replace(/\/$/, '')) return;
+    src = new URL(image, url);
+  } catch { return; }
+  if (src.protocol !== 'https:' || src.username || src.password) return;
+  if (/(?:^|[\/._ -])(logo|icon|favicon|avatar|placeholder|default)(?:[\/._ -]|$)/i.test(src.pathname + ' ' + (meta('image:alt') || ''))) return;
+  if (Number(meta('image:width')) < 200 || Number(meta('image:height')) < 100) return;
+  return src.href;
+}
+
+function extractArticle(html, url) {
   const $ = cheerio.load(html);
   // Remove non-content elements globally first
   $('script, style, noscript, iframe, nav, footer, aside, header, .comments, .related, .sidebar, .nav, .menu').remove();
@@ -61,11 +78,12 @@ function extractText(html) {
     text = $('body').text();
   }
 
-  return text
+  text = text
     .split('\n').map(l => l.trim()).filter(l => l.length > 20).join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .slice(0, 10000)
     .trim();
+  return { text, image: articleImage($, url) };
 }
 
 function fetchUrl(url, depth = 0) {
@@ -92,6 +110,7 @@ function fetchUrl(url, depth = 0) {
         if (timedOut) return;
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           clearTimeout(timer);
+          res.resume();
           const next = new URL(res.headers.location, url).href;
           fetchUrl(next, depth + 1).then(resolve);
           return;
@@ -105,7 +124,7 @@ function fetchUrl(url, depth = 0) {
         res.on('end', () => {
           if (timedOut) return;
           clearTimeout(timer);
-          resolve({ url, text: extractText(Buffer.concat(chunks).toString('utf8')), error: null });
+          resolve({ url, ...extractArticle(Buffer.concat(chunks).toString('utf8'), url), error: null });
         });
         res.on('error', e => { clearTimeout(timer); resolve({ url, error: e.message, text: '' }); });
       });
@@ -139,6 +158,7 @@ async function main() {
     batchRes.forEach((r, j) => {
       const target = items[i + j];
       target.body_text = r.text || '';
+      if (r.image && !target.image) target.image = r.image;
       if (r.error) target.body_fetch_error = r.error;
     });
     const ok = batchRes.filter(r => r.text && r.text.length > 200).length;
@@ -153,4 +173,5 @@ async function main() {
   console.error(`parallel: ${ok}/${items.length} bodies in ${elapsed}s (avg ${avgLen} chars) → ${outFile}`);
 }
 
-main().catch(e => { console.error('fatal:', e.message); process.exit(1); });
+module.exports = { extractArticle };
+if (require.main === module) main().catch(e => { console.error('fatal:', e.message); process.exit(1); });

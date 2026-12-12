@@ -1,0 +1,55 @@
+import { parseSubscription, exportOPML } from '../core.mjs';
+
+export const daily = new URL('../feed.json', location.href).href;
+export const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
+export const stamp = a => a?.date ? a.date+'T12:00:00' : a?.time;
+export const photo = a => http(a.image ?? a.media?.find(m => m.type === 'image')?.url);
+export const summary = a => a.summary.replace(/\*\*/g,'');
+export const get = (key, fallback) => JSON.parse(localStorage.getItem('folio.' + key) || 'null') ?? fallback;
+export function save(key, value) {
+  try {
+    localStorage.setItem('folio.' + key, JSON.stringify(value));
+    return true;
+  } catch { window.alert('本机存储空间不足，未保存'); return false; }
+}
+
+export const host = url => http(url) ? new URL(url).hostname.replace(/^www\./,'') : '';
+
+export function http(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch {}
+  return '';
+}
+
+const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const words = Intl.Segmenter && new Intl.Segmenter('zh', {granularity:'word'});
+export function headline(title) {
+  const html = esc(title).replace(/[a-z0-9.]+(?:-[a-z0-9.]+)+/gi, '<span>$&</span>');
+  if (!words) return html;
+  return html.replace(/\p{Script=Han}{2,}/gu, run =>
+    '<span class="han">' + Array.from(words.segment(run), w => w.segment).join('<wbr>') + '</span>');
+}
+
+export function errorMessage(e) {
+  return e instanceof TypeError ? '连接失败，源站可能限制跨域访问。可下载 XML 或 JSON 后导入。' : e.message;
+}
+export async function readFeed(source, file) {
+  if (file) return parseSubscription(await file.text(), source);
+  const response = await fetch(source, {credentials:'omit', cache:'no-cache', signal:AbortSignal.timeout(15000)});
+  if (!response.ok) throw Error(`订阅请求失败（HTTP ${response.status}）`);
+  const feed = parseSubscription(await response.text(), source, response.url);
+  if (feed.format === 'opml') throw Error('请用文件导入 OPML 订阅列表');
+  return feed;
+}
+
+export function exportList(sources) {
+  const data = exportOPML(sources);
+  const a = document.createElement('a');
+  a.download = 'Folio.opml';
+  a.href = URL.createObjectURL(new Blob([data],{type:'text/xml'}));
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href),1000);
+}

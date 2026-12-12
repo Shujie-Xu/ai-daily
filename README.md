@@ -55,6 +55,8 @@ if (feed.format !== 'opml') {
 - `layout(items, { mode, date, query })` 输出 `issues`、`date`、`leadId` 和有序的 `sections`。单源期刊使用 `edition`，混合动态使用 `timeline`，收藏顺序使用 `saved`。
 - `article(item)` 输出标题和有序内容块，类型包括 `paragraph`、`context`、`source`、`image`、`audio` 和 `video`。
 
+网页客户端使用 Svelte 5，由 esbuild 编译。点「速览」逐篇浏览摘要，横滑或用左右方向键翻篇，点底部进度条跳转。点「正文」切换全文，点配图查看原图。向下拖动顶部工具栏可关闭阅读页。最近 50 篇的阅读位置保存在本机。按 ⌘K 或 Ctrl+K 打开搜索。
+
 安装依赖后执行 `npm test`。运行 `npm run core` 生成可嵌入 JavaScriptCore 等引擎的单文件 `tmp/folio.js`，加载后通过全局对象 `Folio` 调用上述函数。运行 `npm run feeds` 会生成网页使用的 ES 模块。
 
 ## 架构

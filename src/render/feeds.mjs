@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { compile } from 'svelte/compiler';
 import { edition } from '../edition.mjs';
 
 const root = path.resolve(process.argv[2] || 'docs');
@@ -53,15 +54,31 @@ write('feed.json', JSON.stringify({
   version: 'https://jsonfeed.org/version/1.1', title: 'AI Daily', language: 'zh-CN',
   home_page_url: base, feed_url: base + 'feed.json', items: issues.flat(),
 }));
-fs.cpSync(fileURLToPath(new URL('../reader/', import.meta.url)), path.join(root, 'reader'), { recursive: true });
+const reader = fileURLToPath(new URL('../reader/', import.meta.url));
+fs.mkdirSync(path.join(root,'reader'), {recursive:true});
+for (const name of ['index.html','style.css','mark.svg']) {
+  fs.copyFileSync(path.join(reader,name), path.join(root,'reader',name));
+}
 await build({
   entryPoints: [fileURLToPath(new URL('../core.mjs', import.meta.url))],
-  outfile: path.join(root, 'core.mjs'), bundle: true, format: 'esm', minify: true, target: 'es2020',
+  outfile: path.join(root, 'core.mjs'), bundle:true, format:'esm', minify:true, target:'es2020',
+});
+await build({
+  entryPoints:[path.join(reader,'app.js')], outfile:path.join(root,'reader/app.js'),
+  bundle:true, format:'esm', minify:true, target:'es2020', conditions:['svelte'], external:['../core.mjs'],
+  supported:{'template-literal':false},
+  plugins:[{name:'svelte', setup(builder) {
+    builder.onLoad({filter:/\.svelte$/}, ({path:filename}) => {
+      const {js,warnings} = compile(fs.readFileSync(filename,'utf8'), {filename});
+      for (const warning of warnings) console.warn(warning.toString());
+      return {contents:js.code};
+    });
+  }}],
 });
 
 // Publish one consistent set of resources even when Pages caches each URL separately.
 const versioned = file => path.basename(file) + '?v=' + createHash('sha256').update(read(file)).digest('hex').slice(0,12);
-write('reader/app.js', read('reader/app.js').replace('../core.mjs', '../' + versioned('core.mjs')));
+write('reader/app.js', read('reader/app.js').replaceAll('../core.mjs', '../' + versioned('core.mjs')));
 write('reader/index.html', read('reader/index.html').replace(/"(style\.css|app\.js|mark\.svg)"/g,
   (_, file) => '"' + versioned('reader/' + file) + '"'));
 

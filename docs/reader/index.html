@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https:; media-src 'self' https:; img-src 'self' https:; base-uri 'none'; form-action 'none'">
+  <title>Folio · 订阅阅读器</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="alternate" type="application/rss+xml" title="AI Daily" href="../feed.xml">
+  <link rel="alternate" type="application/feed+json" title="AI Daily" href="../feed.json">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <aside>
+    <a class="brand" href="./"><img src="mark.svg" alt="" width="32" height="32">Folio</a>
+    <nav aria-label="阅读"></nav>
+    <div class="library">
+      <div class="line"><h3>我的订阅</h3><button data-action="add" title="添加订阅"></button></div>
+      <div id="sources"></div>
+    </div>
+    <button data-action="theme" title="切换明暗"></button>
+  </aside>
+  <header>
+    <button data-action="sidebar" title="收起或展开侧栏"></button>
+    <b id="heading">期刊</b>
+    <div class="tools">
+      <button data-action="search" title="搜索"></button>
+      <button data-action="refresh" title="刷新订阅"></button>
+      <button data-action="theme" title="切换明暗"></button>
+      <button class="primary" data-action="add" title="添加订阅"></button>
+    </div>
+  </header>
+  <main><p class="empty">正在打开期刊…</p></main>
+  <dialog id="panel" aria-label="阅读与管理"></dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

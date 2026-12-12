@@ -1,0 +1,405 @@
+import { http, readFeed } from './feeds.js';
+import { article, layout, normalize } from '../core.mjs';
+import { edition } from './edition.mjs';
+import { printCover } from './cover.js';
+
+const $ = s => document.querySelector(s);
+const main = $('main'), panel = $('#panel');
+const base = new URL('../', location.href);
+const daily = new URL('feed.json', base).href;
+const icons = {
+  期刊:'M3 4h18v16H3z M7 8h5v4H7z M15 8h2m-2 4h2M7 16h10',
+  动态:'M4 18a2 2 0 1 0 0 4 2 2 0 1 0 0-4M3 10a11 11 0 0 1 11 11M3 3a18 18 0 0 1 18 18',
+  书架:'M4 4v16m4-16v16m4-13v13m3-16 5 16',
+  收藏:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z',
+  theme:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
+  add:'M12 5v14M5 12h14', close:'M6 6l12 12M18 6 6 18',
+  refresh:'M20 4v6h-6m6-1a8.5 8.5 0 1 0 .2 5',
+  sidebar:'M3 4h18v16H3zM9 4v16', search:'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM16 16l5 5',
+  calendar:'M4 6h16v15H4zM8 3v5m8-5v5M4 11h16',
+  prev:'M15 6l-6 6 6 6', next:'M9 6l6 6-6 6', external:'M5 19 19 5M6 5h13v13',
+  list:'M4 6h16M4 12h16M4 18h16', expand:'M4 5h16M4 9h10M4 15h16M4 19h10',
+  down:'M6 9l6 6 6-6', check:'M4 12l5 5L20 6',
+};
+const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
+const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const button = (action, title, symbol, extra = '') =>
+  `<button data-action="${action}" title="${title}" aria-label="${title}" ${extra}>${icon(symbol)}</button>`;
+const get = (key, fallback) => JSON.parse(localStorage.getItem('folio.' + key) || 'null') ?? fallback;
+function save(key, value) {
+  try {
+    localStorage.setItem('folio.' + key, JSON.stringify(value));
+    return true;
+  } catch { toast('本机存储空间不足，未保存'); return false; }
+}
+const tabs = ['期刊','动态','书架','收藏'];
+const feeds = new Map();
+let sources = get('sources', [{ url: daily, name: 'AI Daily' }]);
+let saved = get('saved', []), compact = get('compact', false);
+let view = '期刊', selected = daily, rows = [], archive = [], past, current, timer;
+let date = new URL(location.href).searchParams.get('date') || '';
+if (!/^\d{4}-\d\d-\d\d$/.test(date)) date = '';
+if (date && !sources.some(s => s.url === daily)) sources.unshift({url:daily, name:'AI Daily'});
+const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
+const day = str => format(str + 'T12:00:00', {year:'numeric',month:'long',day:'numeric',weekday:'long'});
+const sourceName = source => sources.find(s => s.url === source)?.name || feeds.get(source)?.title;
+const stories = () => sources.flatMap(s => feeds.get(s.url)?.items || []);
+const isSaved = item => saved.some(a => a.id === item.id);
+const brief = row => row.summary.replace(/\*\*/g,'');
+const closeBtn = button('close','关闭','close');
+function toast(text) {
+  (panel.open ? panel : document.body).append($('#toast'));
+  $('#toast').textContent = text;
+  clearTimeout(timer);
+  timer = setTimeout(() => $('#toast').textContent = '', 3000);
+}
+function theme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  $('aside [data-action="theme"]').innerHTML = icon('theme') + (dark ? '浅色模式' : '深色模式');
+}
+document.querySelectorAll('[data-action]').forEach(b => b.innerHTML = icon(b.dataset.action));
+$('.primary').insertAdjacentHTML('beforeend','<span>添加订阅</span>');
+theme(get('dark', matchMedia('(prefers-color-scheme:dark)').matches));
+
+function navigation() {
+  $('nav').innerHTML = tabs.map(t => `<button data-tab="${t}" aria-pressed="${view === t}">${icon(t)}${t}</button>`).join('');
+  $('#sources').innerHTML = sources.map((s,i) => `<button data-source="${i}" aria-pressed="${(view === '期刊' || view === '单源') && selected === s.url}">
+    ${badge(s)}<span>${esc(s.name)}</span>${feeds.get(s.url)?.error ? '<em>!</em>' : ''}</button>`).join('');
+  $('#heading').textContent = view === '单源' ? sourceName(selected) : view;
+}
+function badge(s) {
+  return `<i class="badge${s.url === daily ? ' daily' : ''}">${esc(s.url === daily ? 'Ai' : Array.from(s.name)[0])}</i>`;
+}
+function sectionTitle(name, n, controls = '') {
+  return `<div class="line section"><h2>${esc(name)}</h2><small>${String(n).padStart(2,'0')}</small>${controls}</div>`;
+}
+function list(sections, grouped = false) {
+  rows = [];
+  if (!sections.length) return `<p class="empty">${view === '收藏' ? '点击文章旁的书签，在这里继续阅读。' : '暂无内容'}</p>`;
+  let html = '';
+  for (const {key,items} of sections) {
+    const label = grouped ? key || '本期内容' : key ? format(key+'T12:00:00') : '无日期';
+    html += sectionTitle(label, items.length, rows.length ? '' : button('compact',compact ? '显示摘要' : '仅看标题',compact ? 'expand' : 'list'));
+    for (const item of items) html += story(item, rows.push(item)-1, grouped);
+  }
+  return html;
+}
+function story(a, i, grouped) {
+    const domain = http(a.url) ? new URL(a.url).hostname.replace(/^www\./,'') : '';
+    const meta = [!grouped && (sourceName(a.source) || a.publisher), a.category, domain].filter(Boolean);
+    return `<article>
+      <button class="story" data-open="${i}">
+        <span class="number">${String(i+1).padStart(2,'0')}</span>
+        <span class="copy">
+          <span class="meta">${meta.map(esc).join('<s>·</s>')}</span>
+          <strong>${esc(a.title)}</strong>
+          ${!compact && brief(a) && brief(a) !== a.title ? `<span class="dek">${esc(brief(a).slice(0,300))}</span>` : ''}
+        </span>
+      </button>
+      ${bookmark(a,i)}
+    </article>`;
+}
+function bookmark(item, i) {
+  const on = isSaved(item);
+  return button('bookmark', on ? '取消收藏' : '收藏', '收藏', `data-index="${i}" aria-pressed="${on}"`);
+}
+function render() {
+  navigation();
+  const issues = sources.filter(s => feeds.get(s.url)?.items?.some(a => a.date));
+  const errors = sources.filter(s => feeds.get(s.url)?.error);
+  const warning = errors.length ? `<button class="warn" data-tab="书架">${errors.length} 个源未更新，前往书架查看 ↗</button>` : '';
+  if (view === '书架') {
+    main.innerHTML = `<div class="line"><h1>我的订阅</h1><button data-action="export">导出 OPML</button></div>
+      <div class="shelf">${sources.map((s,i) => {
+        const feed = feeds.get(s.url);
+        return `<div class="source"><button data-source="${i}">${badge(s)}<strong>${esc(s.name)}</strong>
+        <small>${s.local ? '本地文件' : esc(new URL(s.url).host)}</small></button>
+        ${feed?.error ? `<p class="warn">${esc(feed.error)}</p>` : ''}
+        <div class="line"><small>${s.url === daily ? archive.length + ' 期' : (feed?.items?.length || 0) + ' 篇'}</small><button data-edit="${i}">管理</button></div></div>`;
+      }).join('')}<button class="new" data-action="add">${icon('add')} 添加订阅</button></div>
+      <p class="note">订阅和收藏保存在当前浏览器。可用 OPML 在设备间转移订阅地址。</p>`;
+    return;
+  }
+  if (view === '期刊' && issues.length) {
+    if (!issues.some(s => s.url === selected)) selected = issues[0].url;
+    const items = feeds.get(selected).items;
+    const archived = selected === daily && past?.date === date;
+    const plan = layout(archived ? past.items : items, {mode:'edition', date});
+    const dates = selected === daily && archive.length ? archive : plan.issues;
+    date = plan.date;
+    const index = dates.indexOf(date);
+    const contents = plan.sections.flatMap(s => s.items);
+    const domains = new Set(contents.filter(a => http(a.url)).map(a => new URL(a.url).hostname));
+    const strip = issues.length > 1 ? `<div class="strip">${issues.map(s => `<button data-source="${sources.indexOf(s)}" aria-pressed="${selected === s.url}">${esc(s.name)}</button>`).join('')}</div>` : '';
+    main.innerHTML = strip + `<div class="cover"><canvas aria-hidden="true"></canvas>
+      <div class="imprint">${esc(day(date))}</div>
+      <h1>${esc(sourceName(selected))}</h1>
+      <div class="stats">${contents.length} 篇报道 ${domains.size ? ' · ' + domains.size + ' 个来源' : ''}</div>
+    </div>
+    <div class="issuebar">
+      ${button('prev','上一期','prev', index === dates.length-1 ? 'disabled' : '')}
+      <label>${icon('calendar')}${index === 0 ? '最新一期' : date} ${icon('down')}
+        <select aria-label="选择期次">${dates.map(d => `<option ${d === date ? 'selected' : ''}>${d}</option>`).join('')}</select>
+      </label>
+      ${button('next','下一期','next',index === 0 ? 'disabled' : '')}
+      ${selected === daily ? '<button data-action="rss">订阅本刊</button>' : ''}
+    </div>` + warning + list(plan.sections,true);
+    printCover($('canvas'), date);
+    $('select').onchange = e => openIssue(e.target.value);
+  } else if (view === '期刊') {
+    main.innerHTML = warning + '<p class="empty">还没有分期出版的订阅。</p><button class="primary center" data-tab="动态">浏览全部动态</button>';
+  } else {
+    const items = view === '收藏' ? saved : view === '单源' ? feeds.get(selected)?.items || [] : stories();
+    const plan = layout(items, {mode:view === '收藏' ? 'saved' : 'timeline', query:$('#query')?.value});
+    main.innerHTML = warning + list(plan.sections);
+  }
+}
+
+let generation = 0;
+async function openIssue(value) {
+  const id = ++generation;
+  if (selected === daily && !feeds.get(daily)?.items?.some(a => a.date === value)) {
+    try {
+      const res = await fetch(new URL(`data/${value}.json`, base));
+      if (!res.ok) throw Error();
+      const items = edition(await res.json(), base);
+      if (id !== generation) return;
+      past = { date:value, ...normalize({ title:'AI Daily', items }, daily) };
+    } catch { toast('该期暂时无法打开'); render(); return; }
+  }
+  date = value;
+  history.replaceState(null, '', selected === daily ? '?date=' + date : location.pathname);
+  render();
+  scrollTo(0,0);
+}
+function go(tab, source) {
+  generation++;
+  if (source) {
+    selected = source.url;
+    tab = feeds.get(selected)?.items?.some(a => a.date) ? '期刊' : '单源';
+  }
+  if (tab === '期刊') date = '';
+  view = tab;
+  history.replaceState(null, '', location.pathname);
+  $('#query')?.remove();
+  if (tab === '搜索') {
+    $('#heading').insertAdjacentHTML('afterend','<input type="search" id="query" placeholder="搜索已加载的文章" aria-label="搜索文章">');
+    $('#query').oninput = render;
+    $('#query').focus();
+  }
+  render();
+  scrollTo(0,0);
+}
+function dialog(html, type = '') {
+  document.body.append($('#toast'));
+  panel.className = type;
+  panel.innerHTML = html;
+  if (!panel.open) panel.showModal();
+  panel.scrollTop = 0;
+}
+panel.onclose = () => {
+  document.body.append($('#toast'));
+  panel.replaceChildren();
+  if (view === '收藏') render();
+};
+panel.onclick = e => {
+  if (e.target === panel) {
+    const r = panel.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) panel.close();
+  }
+};
+function block({type, text, url}) {
+  const src = esc(http(url));
+  switch (type) {
+    case 'paragraph': return `<p>${esc(text).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')}</p>`;
+    case 'context': return `<blockquote><h3>背景</h3>${esc(text)}</blockquote>`;
+    case 'source': return src ? `<a href="${src}" target="_blank" rel="noopener noreferrer">阅读原文 · ${esc(new URL(url).hostname)} ${icon('external')}</a>` : '';
+    case 'image': return `<img alt="" loading="lazy" src="${src}">`;
+    case 'video': return `<video controls playsinline preload="none" src="${src}"></video>`;
+    case 'audio': return `<audio controls preload="none" src="${src}"></audio>`;
+  }
+}
+function openStory(i) {
+  current = i;
+  const a = rows[i];
+  const story = article(a);
+  dialog(`<div class="line toolbar">${closeBtn}<small>${i+1} / ${rows.length}</small>
+      ${bookmark(a,i)}${button('back','上一篇','prev', i ? '' : 'disabled')}${button('forward','下一篇','next',i+1 === rows.length ? 'disabled' : '')}</div>
+    <div class="reading">
+      <div class="meta">${[sourceName(a.source) || a.publisher, a.date || (a.time && format(a.time)), a.category].filter(Boolean).map(esc).join('<s>·</s>')}</div>
+      <h1>${esc(story.title)}</h1>
+      <div class="body">${story.blocks.map(block).join('')}</div>
+    </div>`,'detail');
+}
+function errorMessage(e) {
+  return e instanceof TypeError ? '连接失败，源站可能限制跨域访问。可下载 XML 或 JSON 后导入。' : e.message;
+}
+async function update(s) {
+  try {
+    feeds.set(s.url, s.local ? s.local : await readFeed(s.url));
+  } catch (e) { feeds.set(s.url, { ...feeds.get(s.url), error:errorMessage(e) }); }
+}
+async function refresh(initial = false) {
+  const b = $('[data-action="refresh"]');
+  b.disabled = true;
+  const loadArchive = async () => {
+    const res = await fetch(new URL('data/manifest.json',base), {cache:'no-cache'});
+    archive = (await res.json()).filter(e => e.total && /^\d{4}-\d\d-\d\d$/.test(e.date)).map(e => e.date);
+  };
+  const id = generation;
+  const otherFeeds = sources.filter(s => s.url !== daily).map(update);
+  const first = sources.find(s => s.url === daily);
+  if (first) {
+    await Promise.all([loadArchive().catch(() => {}), update(first)]);
+    if (initial && id === generation && !panel.open && feeds.get(daily)?.items) {
+      if (archive.includes(date)) await openIssue(date);
+      else { date = ''; render(); }
+    }
+  }
+  await Promise.all(otherFeeds);
+  b.disabled = false;
+  if (!initial) toast(sources.some(s => feeds.get(s.url)?.error) ? '部分订阅未更新' : '订阅已刷新');
+  if (panel.open) return;
+  if (initial && id === generation && !sources.some(s => feeds.get(s.url)?.items?.some(a => a.date))) view = sources.length ? '动态' : '书架';
+  if (!initial || otherFeeds.length || !feeds.get(daily)?.items) render();
+}
+function storeSources(next) {
+  if (!save('sources', next)) return;
+  sources = next;
+  panel.close();
+  go('书架');
+}
+function addSource() {
+  dialog(`<div class="line"><h2>添加订阅</h2>${closeBtn}</div>
+    <form><label>订阅地址<input name="url" type="url" placeholder="https://…" required autofocus></label>
+    <p class="note">支持可跨域访问的 RSS、Atom 和 JSON Feed。直接从源站读取，不经过第三方代理。</p>
+    <button class="primary">添加订阅</button></form>
+    <label class="upload">导入 XML、JSON 或 OPML 文件<input type="file" accept=".rss,.atom,.xml,.json,.opml"></label>
+    ${sources.some(s => s.url === daily) ? '' : '<button data-action="restore">重新订阅 AI Daily</button>'}
+    <p class="warn" role="alert"></p>`);
+  const form = $('form'), input = $('.upload input');
+  async function add(file, url) {
+    const warning = $('#panel .warn');
+    try {
+      warning.textContent = '正在读取…';
+      if (file && /<opml\b/i.test(await file.slice(0,1024).text())) {
+        const xml = new DOMParser().parseFromString(await file.text(),'application/xml');
+        const newFeeds = new Map();
+        for (const el of xml.querySelectorAll('outline[xmlUrl]')) {
+          const src = http(el.getAttribute('xmlUrl'));
+          if (src && !sources.some(s => s.url === src)) newFeeds.set(src, {url:src,name:el.getAttribute('text') || new URL(src).hostname});
+        }
+        if (!newFeeds.size) throw Error('没有可添加的新订阅');
+        dialog(`<div class="line"><h2>导入 ${newFeeds.size} 个订阅</h2>${closeBtn}</div>
+          <p class="note">确认后将从以下地址直接读取内容</p>
+          <ol>${[...newFeeds.keys()].map(u => `<li>${esc(u)}</li>`).join('')}</ol>
+          <button class="primary" id="import">确认导入</button>`);
+        $('#import').onclick = () => { storeSources([...sources,...newFeeds.values()]); refresh(); };
+        return;
+      }
+      if (!url) throw Error('请输入有效的 HTTPS 地址');
+      if (sources.some(s => s.url === url)) throw Error('该来源已在书架中');
+      const feed = await readFeed(url, file);
+      if (!warning.isConnected || !panel.open) return;
+      feeds.set(url,feed);
+      storeSources([...sources,{ url, name:feed.title, local:file ? feed : undefined }]);
+    } catch (e) { warning.textContent = errorMessage(e); }
+  }
+  form.onsubmit = e => { e.preventDefault(); add(null, http(form.elements.url.value)); };
+  input.onchange = () => {
+    const file = input.files[0];
+    if (file) add(file,'local:' + file.name);
+    input.value = '';
+  };
+  const restore = $('[data-action="restore"]');
+  if (restore) restore.onclick = () => add(null,daily);
+}
+function edit(i) {
+  const s = sources[i];
+  dialog(`<div class="line"><h2>管理订阅</h2>${closeBtn}</div>
+    <form><label>显示名称<input value="${esc(s.name)}" required maxlength="60"></label>
+      <p class="note">${esc(s.url)}</p>
+      ${sources.length > 1 ? `<label>书架顺序<select>${sources.map((_,j) => `<option value="${j}" ${j===i ? 'selected' : ''}>第 ${j+1} 位</option>`).join('')}</select></label>` : ''}
+      <div class="line"><button type="button" class="warn" id="remove">移除订阅</button><button class="primary">保存</button></div>
+    </form>`);
+  $('form').onsubmit = e => {
+    e.preventDefault();
+    const name = $('form input').value.trim();
+    const next = sources.filter(x => x !== s);
+    next.splice(Number($('form select')?.value || 0),0,{...s,name});
+    if (name) storeSources(next);
+  };
+  $('#remove').onclick = () => {
+    if (confirm(`从书架移除「${s.name}」？已收藏的文章会保留。`)) storeSources(sources.filter(x => x !== s));
+  };
+}
+function exportList() {
+  const entries = sources.filter(s => !s.local).map(s => `<outline type="rss" text="${esc(s.name)}" xmlUrl="${esc(s.url)}"/>`);
+  const data = `<?xml version="1.0" encoding="utf-8"?><opml version="2.0"><head><title>Folio</title></head><body>${entries.join('')}</body></opml>`;
+  const a = document.createElement('a');
+  a.download = 'Folio.opml';
+  a.href = URL.createObjectURL(new Blob([data],{type:'text/xml'}));
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href),1000);
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  const { tab, source, action, open, edit:idx, index } = b.dataset;
+  if (tab) return go(tab);
+  if (source != null) return go(null,sources[source]);
+  if (open != null) return openStory(+open);
+  if (idx != null) return edit(+idx);
+  switch (action) {
+    case 'add': addSource(); break;
+    case 'export': exportList(); break;
+    case 'close': panel.close(); break;
+    case 'theme': {
+      const dark = document.documentElement.dataset.theme !== 'dark';
+      theme(dark); save('dark',dark); break;
+    }
+    case 'sidebar': document.body.classList.toggle('collapsed'); break;
+    case 'search': go('搜索'); break;
+    case 'refresh': refresh(); break;
+    case 'prev': case 'next': {
+      const select = $('select');
+      openIssue(select.options[select.selectedIndex + (action === 'prev' ? 1 : -1)].value);
+      break;
+    }
+    case 'compact': compact = !compact; save('compact',compact); render(); break;
+    case 'rss':
+      dialog(`<div class="line"><h2>订阅 AI Daily</h2>${closeBtn}</div>
+        <p>RSS · 每天一期，含全文</p><input readonly value="${new URL('feed.xml',base)}">
+        <p>JSON Feed · 每篇一条，含板块信息</p><input readonly value="${daily}">
+        <p class="note">点按地址即可复制</p>`);
+      panel.querySelectorAll('input').forEach(el => el.onclick = async () => {
+        el.select();
+        try { await navigator.clipboard.writeText(el.value); toast('已复制地址'); }
+        catch { toast('已选中，请手动复制'); }
+      });
+      break;
+    case 'back': openStory(current-1); break;
+    case 'forward': openStory(current+1); break;
+    case 'bookmark': {
+      const a = rows[index];
+      const next = isSaved(a) ? saved.filter(x => x.id !== a.id) : [a,...saved];
+      if (!save('saved',next)) return;
+      saved = next;
+      if (view === '收藏' && !panel.open) render();
+      else document.querySelectorAll(`[data-index="${index}"]`).forEach(el => el.outerHTML = bookmark(a,index));
+      break;
+    }
+  }
+});
+document.addEventListener('keydown', e => {
+  if (panel.open) {
+    if (panel.className !== 'detail' || e.target.matches('audio,video')) return;
+    if (e.key === 'ArrowLeft' && current > 0) openStory(current-1);
+    if (e.key === 'ArrowRight' && current < rows.length-1) openStory(current+1);
+  } else if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    e.preventDefault(); go('搜索');
+  } else if (e.key === 'Escape' && view === '搜索') go('期刊');
+});
+navigation();
+refresh(true);

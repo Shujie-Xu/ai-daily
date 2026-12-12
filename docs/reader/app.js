@@ -5,8 +5,8 @@ const main = $('main'), panel = $('#panel');
 const base = new URL('../', location.href);
 const daily = new URL('feed.json', base).href;
 const icons = {
-  首页:'M3.4 10.4q0-1.2 1-2l6-5a2.5 2.5 0 0 1 3.2 0l6 5q1 .8 1 2v8.2a2 2 0 0 1-2 2h-3.2a1 1 0 0 1-1-1v-4.4a1.6 1.6 0 0 0-1.6-1.6h-1.6a1.6 1.6 0 0 0-1.6 1.6v4.4a1 1 0 0 1-1 1H5.4a2 2 0 0 1-2-2Z',
-  书架:'M3 5q0-1 1-1h2q1 0 1 1v14q0 1-1 1H4q-1 0-1-1ZM10 4v16m3.5-14.5q-.3-1 .7-1.2l2.1-.6q1-.2 1.3.8l3.5 13.6q.3 1-.7 1.2l-2.2.6q-1 .2-1.2-.8Z',
+  首页:'M3 5.8Q3 3 5.8 3h12.4Q21 3 21 5.8v12.4q0 2.8-2.8 2.8H5.8Q3 21 3 18.2Z',
+  书架:'M6 3h12M4 6.5h16M2 12q0-2 2-2h16q2 0 2 2v7q0 2-2 2H4q-2 0-2-2Z',
   收藏:'M5.2 6q0-3 3-3h7.6q3 0 3 3v13.9q0 1.7-1.5.8l-4.4-2.9q-.9-.6-1.8 0l-4.4 2.9q-1.5.9-1.5-.8Z',
   search:'M17.6 10.4a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 1 1 14.4 0Zm-2.1 5.1L21 21',
   more:'M5 12h.01M12 12h.01M19 12h.01',
@@ -22,7 +22,7 @@ const icons = {
   export:'M12 15V2.8M7.8 7 12 2.8 16.2 7M7 10H6q-2 0-2 2v7q0 2 2 2h12q2 0 2-2v-7q0-2-2-2h-1',
   file:'M6 3h7.5L19 8.5V19q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM13 3v5.5h6M8 13h7m-7 4h5',
 };
-const icon = name => `<svg aria-hidden="true" class="i-${name}" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
+const icon = name => `<svg aria-hidden="true" class="i-${name}" viewBox="0 0 24 24"><path d="${icons[name]}"/>${name === '首页' ? '<path class="print" d="M7 7.5h10M7 12h4v4.5H7ZM14.5 12H17m-2.5 4.5H17"/>' : ''}</svg>`;
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const headline = title => esc(title).replace(/[a-z0-9.]+(?:-[a-z0-9.]+)+/gi, '<span>$&</span>');
 const button = (action, title, symbol, extra = '') =>
@@ -47,7 +47,7 @@ if (selected) {
   date ||= history.state?.date || '';
 }
 const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
-const day = str => format(str + 'T12:00:00', {month:'long',day:'numeric'}) + '  ' + format(str + 'T12:00:00', {weekday:'short'});
+const day = time => format(time, {month:'long',day:'numeric'}) + '  ' + format(time, {weekday:'short'});
 const sourceName = source => sources.find(s => s.url === source)?.name || feeds.get(source)?.title;
 const stories = () => sources.flatMap(s => feeds.get(s.url)?.items || []);
 const isSaved = item => saved.some(a => a.id === item.id);
@@ -90,23 +90,20 @@ function list(plan, grouped = false) {
   for (const {key,items} of plan.sections) {
     const label = grouped ? key : key ? format(key+'T12:00:00') : '无日期';
     const lead = !compact && items[0].id === plan.leadId;
-    let style = compact ? 'stream headlines' : 'stream';
-    if (grouped && !compact) {
-      const cards = lead ? items.slice(1) : items;
-      style = cards.length > 1 && cards.every(a => a.image) ? 'edition photos' : 'edition';
-    }
+    const style = compact ? 'headlines' : grouped ? 'edition' : 'stream';
+    const articles = items.map((item, j) => story(item, rows.push(item)-1, grouped, lead && j === 0, label));
     html += `<section class="${style}">`;
     if (!lead && label) html += `<h2>${esc(label)}</h2>`;
-    for (const item of items) {
-      html += story(item, rows.push(item)-1, grouped, lead && item === items[0], label);
+    if (lead && articles.length > 1) {
+      html += `<div class="front">${articles.shift()}<div class="side">${articles.splice(0,3).join('')}</div></div>`;
     }
-    html += '</section>';
+    html += articles.join('') + '</section>';
   }
   return html;
 }
 function story(a, i, grouped, lead, label) {
   const domain = http(a.url) ? new URL(a.url).hostname.replace(/^www\./,'') : '';
-  const meta = grouped ? [a.category, domain] : [sourceName(a.source) || a.publisher, a.category];
+  const meta = grouped ? [domain, a.category] : [sourceName(a.source) || a.publisher, a.category];
   const image = !compact && http(a.image ?? a.media.find(m => m.type === 'image')?.url);
   const feature = lead || (image && i === 0 && view === '订阅');
   const title = lead && a.headline || a.title;
@@ -118,7 +115,7 @@ function story(a, i, grouped, lead, label) {
         ${lead && label ? `<span class="kicker">${esc(label)}</span>` : ''}
         <strong>${headline(title)}</strong>
         ${lead && a.subhead ? `<span class="subhead">${esc(a.subhead)}</span>` : ''}
-        ${!compact && !(lead && a.subhead) && summary && summary !== title ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
+        ${!compact && summary && summary !== title && summary !== a.subhead ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
         <span class="meta">${meta.filter(Boolean).map(esc).join('<s>·</s>')}</span>
       </span>
     </button>
@@ -134,7 +131,7 @@ function home() {
     const plan = latest(feeds.get(s.url)?.items || []);
     if (!plan.sections.length) return '';
     const first = plan.sections[0].items[0];
-    const stamp = plan.date ? day(plan.date) : first.time ? format(first.time) : '';
+    const stamp = plan.date ? day(plan.date + 'T12:00:00') : first.time ? day(first.time) : '';
     return `<div class="publication">
       <div class="mast"><h1><button data-source="${i}">${esc(s.name)}${icon('next')}</button></h1>
       <small>${esc(stamp)}</small></div>${list(plan,true)}
@@ -182,7 +179,7 @@ function render() {
       <h1>${esc(sourceName(selected))}</h1>
       <div class="issuebar">
         ${button('prev','上一期','prev',index < 0 || index === dates.length-1 ? 'disabled' : '')}
-        <label>${ungrouped ? '未分期文章' : esc(issue.date.slice(0,4) + '年' + day(issue.date))} ${icon('down')}
+        <label>${ungrouped ? '未分期文章' : format(issue.date + 'T12:00:00', {year:'numeric',month:'long',day:'numeric'})} ${icon('down')}
           <select aria-label="选择期次">
             ${dates.map((d,i) => `<option ${i === index ? 'selected' : ''}>${d}</option>`).join('')}
             ${extra.length ? `<option value="other" ${ungrouped ? 'selected' : ''}>未分期文章</option>` : ''}
@@ -414,7 +411,6 @@ function exportList() {
 
 document.addEventListener('error', e => {
   if (!e.target.matches?.('.story img,.reading img')) return;
-  e.target.closest('.photos')?.classList.remove('photos');
   e.target.remove();
 }, true);
 

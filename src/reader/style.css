@@ -112,6 +112,7 @@ form>.primary,.upload { display:block; width:100%; text-align:center }
 .reading h1 { font:700 clamp(26px,3vw,36px)/1.4 var(--serif); margin:16px 0 26px }
 .body { white-space:pre-line; font-size:18px; line-height:1.95; letter-spacing:.015em }
 .body p+p { margin-top:1em }
+.reading h1 span,.story strong span { display:inline-block; max-width:100% }
 .reading h1,.story strong,.dek { text-autospace:normal }
 .reading a { font-size:15px }
 form select { margin:0 0 22px 16px; padding:4px }

@@ -21,6 +21,7 @@ const icons = {
 };
 const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const headline = title => esc(title).replace(/[a-z0-9.]+(?:-[a-z0-9.]+)+/gi, '<span>$&</span>');
 const button = (action, title, symbol, extra = '') =>
   `<button data-action="${action}" title="${title}" aria-label="${title}" ${extra}>${icon(symbol)}</button>`;
 const get = (key, fallback) => JSON.parse(localStorage.getItem('folio.' + key) || 'null') ?? fallback;
@@ -104,7 +105,7 @@ function story(a, i, grouped, lead) {
       ${art ? '<canvas aria-hidden="true"></canvas>' : image && !compact ? `<img src="${esc(image)}" loading="lazy" alt="">` : ''}
       <span class="copy">
         ${lead ? `<span class="kicker">${esc(lead)}</span>` : ''}
-        <strong>${esc(title)}</strong>
+        <strong>${headline(title)}</strong>
         ${!compact && summary && summary !== title ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
         <span class="meta">${meta.filter(Boolean).map(esc).join('<s>·</s>')}</span>
       </span>
@@ -237,7 +238,7 @@ function openStory(i) {
       ${bookmark(a,i)}${button('back','上一篇','prev', i ? '' : 'disabled')}${button('forward','下一篇','next',i+1 === rows.length ? 'disabled' : '')}</div>
     <div class="reading">
       <div class="meta">${[sourceName(a.source) || a.publisher, a.date || (a.time && format(a.time)), a.category].filter(Boolean).map(esc).join('<s>·</s>')}</div>
-      <h1>${esc(story.title)}</h1>
+      <h1>${headline(story.title)}</h1>
       <div class="body">${story.blocks.map(block).join('')}</div>
     </div>`,'detail');
 }

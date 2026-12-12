@@ -76,6 +76,7 @@ prompt 必须包含：
      "full_content": "<4-6 句展开，保留具体数字 / 人名 / 时间 / 金额 / 产品名>",
      "context":      "<可选，1-2 句背景：为啥重要 / 和什么关联>",
      "url":          "<原 url>",
+     "image":        "<可选，仅原样保留这条候选的 image 地址，缺失时省略，禁止生成、搜索或借用其他图片>",
      "categories":   ["model" | "funding" | "policy" | "embodied" | "research" | "product" | ...],
      "tags":         ["OpenAI", "Claude", ...],
      "heat":         1-5

@@ -5,14 +5,14 @@
  * Usage:
  *   node src/fetch/rss.js [--window=48h] [--out=tmp/rss.json]
  *
- * Output: JSON array of { title, url, published, source, lang }
+ * Output: JSON array of { title, url, published, source, lang, image? }
  * Failed sources are logged to state/source-health.json (non-blocking).
  */
 'use strict';
 const fs      = require('fs');
 const path    = require('path');
 const yaml    = require('js-yaml');
-const Parser  = require('rss-parser');
+const core = import('../core.mjs');
 
 const ROOT    = path.resolve(__dirname, '../..');
 const args    = process.argv.slice(2);
@@ -24,27 +24,23 @@ const cfg    = yaml.load(fs.readFileSync(path.join(ROOT, 'config', 'sources.yaml
 const cutoff = new Date(Date.now() - windowH * 3600 * 1000);
 // Reddit + some CDNs reject generic user agents — use a browser UA for compatibility.
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
-const parser = new Parser({
-  timeout: 20000,  // 20s — Vercel free tier function cap is 10s; we add buffer for TLS/DNS
-  headers: {
-    'User-Agent': UA,
-    'Accept':     'application/atom+xml, application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
-  },
-});
-
 const sources = Object.values(cfg.sites).flat().filter(s => s.rss);
 
 async function fetchOnce(source) {
-  const feed = await parser.parseURL(source.rss);
-  return (feed.items || [])
-    .filter(item => {
-      const pub = item.pubDate ? new Date(item.pubDate) : null;
-      return pub && pub >= cutoff;
-    })
+  const { parseSubscription } = await core;
+  const response = await fetch(source.rss, {
+    signal: AbortSignal.timeout(20000),
+    headers: { 'User-Agent': UA, Accept: 'application/atom+xml, application/rss+xml, application/xml, text/xml, */*;q=0.5' },
+  });
+  if (!response.ok) throw Error(`HTTP ${response.status}`);
+  const feed = parseSubscription(await response.text(), source.rss, response.url);
+  return feed.items
+    .filter(item => item.time >= cutoff && item.url)
     .map(item => ({
-      title:     item.title || '',
-      url:       item.link  || '',
-      published: item.pubDate || '',
+      title:     item.title,
+      url:       item.url,
+      image:     item.image || undefined,
+      published: new Date(item.time).toISOString(),
       source:    source.name,
       lang:      source.lang || 'en',
     }));

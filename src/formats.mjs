@@ -12,31 +12,53 @@ export function http(value, base = '') {
   return match && !(Number(match[1]) > 65535) ? absolute : '';
 }
 
-export function plain(html) {
-  let text = '', hidden = 0;
-  const skip = name => ['script', 'style', 'template'].includes(name);
+function visibleImage(attrs) {
+  return !['width','height'].some(k => /^(?:0|1|2)(?:px)?$/i.test(attrs[k])) &&
+    !/(?:^|\s)(emoji|wp-smiley)(?:\s|$)/i.test(attrs.class || '');
+}
+
+export const embedded = Symbol('embedded');
+
+export function readHTML(html, base) {
+  let text = '', body = '', hidden = 0;
+  const images = [];
+  const skip = name => ['script', 'style', 'template', 'noscript'].includes(name);
+  function flush() {
+    if (text.trim()) body += (body ? '\n' : '') + text.trim().replace(/\n{3,}/g, '\n\n');
+    text = '';
+  }
   new Parser({
-    onopentag(name) { if (skip(name)) hidden++; },
+    onopentag(name, attrs) {
+      if (skip(name)) hidden++;
+      if (hidden || name !== 'img' || !visibleImage(attrs)) return;
+      const url = http(attrs['data-src'] || attrs.src, base);
+      if (url) {
+        flush();
+        images.push({type:'image', url, alt:attrs.alt || '', offset:body.length});
+      }
+    },
     ontext(value) { if (!hidden) text += value; },
     onclosetag(name) {
       if (skip(name)) hidden--;
       if (!hidden && /^(br|p|div|li|blockquote|h[1-6])$/.test(name)) text += '\n';
     },
   }).end(html);
-  return text.trim().replace(/\n{3,}/g, '\n\n');
+  flush();
+  return {text:body, images};
 }
 
 const children = (el, name) => Array.from(el.children).filter(c => c.localName === name);
-const child = (el, name) => children(el, name)[0];
+const isMedia = el => el.namespaceURI?.replace(/\/$/, '') === 'http://search.yahoo.com/mrss';
+const child = (el, name) => children(el, name).find(c => !isMedia(c));
 const text = el => el?.textContent.trim() || '';
 const get = (el, name) => text(child(el, name));
 const withBase = (el, base) => http(el.getAttribute('xml:base'), base) || base;
 
-function content(el, atom) {
-  if (!el) return '';
+function content(el, atom, base) {
+  if (!el) return {text:'', images:[]};
   const type = el.getAttribute('type');
-  if (type === 'xhtml') return plain(el.toString());
-  return atom && type !== 'html' ? text(el) : plain(text(el));
+  if (atom && type !== 'html' && type !== 'xhtml') return {text:text(el), images:[]};
+  return readHTML(type === 'xhtml' ? el.toString() : text(el), withBase(el, base));
 }
 
 function entry(el, atom, base) {
@@ -44,14 +66,24 @@ function entry(el, atom, base) {
   const links = children(el, 'link');
   const link = links.find(c => !c.getAttribute('rel') || c.getAttribute('rel') === 'alternate');
   const media = [...children(el, 'enclosure'), ...links.filter(c => c.getAttribute('rel') === 'enclosure')];
-  const summary = content(child(el, atom ? 'summary' : 'description'), atom);
+  const summary = content(child(el, atom ? 'summary' : 'description'), atom, base);
+  const body = content(child(el, 'encoded') || child(el, 'content'), atom, base);
+  const images = Array.from(el.getElementsByTagName('*')).filter(c => isMedia(c) &&
+    visibleImage({width:c.getAttribute('width'), height:c.getAttribute('height')}));
+  const photo = images.find(c => c.localName === 'content' &&
+    (c.getAttribute('medium') === 'image' || /^image\//i.test(c.getAttribute('type')) ||
+      (!c.hasAttribute('medium') && !c.hasAttribute('type') && /\.(?:png|jpe?g|webp|gif|avif)(?:[?#]|$)/i.test(c.getAttribute('url')))));
+  const thumb = images.find(c => c.localName === 'thumbnail');
+  const imageUrl = c => c && http(c.getAttribute('url'), withBase(c, c.parentNode === el ? base : withBase(c.parentNode, base)));
   return {
     id: get(el, 'guid') || get(el, 'id'),
-    title: atom ? content(child(el, 'title'), true) : get(el, 'title'),
+    title: atom ? content(child(el, 'title'), true, base).text : get(el, 'title'),
     url: link && http(link.getAttribute('href') || text(link), withBase(link, base)),
     date_published: get(el, 'pubDate') || get(el, 'published') || get(el, 'updated') || get(el, 'date'),
-    content_text: content(child(el, 'encoded') || child(el, 'content'), atom) || summary,
-    summary, tags: [get(el, 'category') || child(el, 'category')?.getAttribute('term')],
+    content_text: body.text || summary.text, summary: summary.text,
+    [embedded]: body.text || body.images.length ? body.images : summary.images,
+    image: imageUrl(photo), thumbnail: imageUrl(thumb) || summary.images[0]?.url,
+    tags: [get(el, 'category') || child(el, 'category')?.getAttribute('term')],
     attachments: media.map(c => ({
       url: http(c.getAttribute('url') || c.getAttribute('href'), withBase(c, base)),
       mime_type: c.getAttribute('type'),
@@ -81,7 +113,7 @@ export function decode(input, base) {
   const origin = withBase(root, base);
   const parent = container === root ? origin : withBase(container, origin);
   const items = children(container, atom ? 'entry' : 'item').map(el => entry(el, atom, parent));
-  const title = atom ? content(child(channel, 'title'), true) : get(channel, 'title');
+  const title = atom ? content(child(channel, 'title'), true, parent).text : get(channel, 'title');
   return {format:atom ? 'atom' : 'rss', feed:{title, items}};
 }
 

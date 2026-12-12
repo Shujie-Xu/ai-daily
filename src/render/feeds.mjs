@@ -22,7 +22,9 @@ function rssIssue(items) {
     }
     const title = escape(item.title);
     const url = /^https?:\/\//i.test(item.url) ? item.url : link;
-    html += `<h3><a href="${escape(url)}">${title}</a></h3><p>${escape(item.content_text).replaceAll('\n', '<br/>')}</p>`;
+    html += `<h3><a href="${escape(url)}">${title}</a></h3>`;
+    if (item.image) html += `<img src="${escape(item.image)}" alt=""/>`;
+    html += `<p>${escape(item.content_text).replaceAll('\n', '<br/>')}</p>`;
     if (item._edition.context) html += `<blockquote>${escape(item._edition.context)}</blockquote>`;
   }
   return `<item>

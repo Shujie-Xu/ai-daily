@@ -20,7 +20,7 @@ export function edition({ date, editTime, articles }, base) {
     return {
       id: date + '/' + (a.url || a.title), url, title: a.title,
       date_published: published, summary: a.summary, content_text: a.full_content || a.summary,
-      tags: a.tags,
+      image: http(a.image, base) || undefined, tags: a.tags,
       attachments: a.audio_url ? [{ url: http(a.audio_url, base), mime_type: 'audio/mpeg' }] : undefined,
       _edition: {
         version: 1, date, headline: split ? split[1] : undefined, subhead: split ? split[2] : undefined,

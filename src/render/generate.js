@@ -413,6 +413,7 @@ function generate(newsData) {
       full_content: a.full_content || '',
       url:          a.url          || '',
       best_url:     a.best_url     || a.url || '',
+      image:        a.image || undefined,
       categories:   a.categories   || ['product'],
       tags:         a.tags         || [],
       context:      a.context      || '',

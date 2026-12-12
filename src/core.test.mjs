@@ -97,3 +97,41 @@ test('standalone bundle works without browser or Node globals', async () => {
   const item = core.layout(feed.items).sections[0].items[0];
   assert.equal(core.article(item).blocks[0].text, 'Hello');
 });
+
+test('only entry images qualify, with Media RSS originals ahead of thumbnails', () => {
+  const { items } = parseSubscription(`<rss xmlns:m="http://search.yahoo.com/mrss/"><channel>
+    <title>News</title><image><url>https://news.example/logo.png</url></image>
+    <item><title>Text</title><description><![CDATA[<img width="1" src="pixel.gif">News]]></description></item>
+    <item><title>Photo</title><m:group xml:base="gallery/">
+      <m:thumbnail url="small.jpg"/><m:content medium="image" url="large.jpg"/>
+    </m:group><description>Caption</description></item>
+    <item><title>Thumb</title><m:thumbnail url="thumbnail.png"/></item>
+    <item><title>Audio</title><m:content medium="audio" url="track.mp3"/></item>
+  </channel></rss>`, source);
+  assert.deepEqual(items.map(i => i.image), ['', 'https://news.example/gallery/large.jpg', 'https://news.example/thumbnail.png', '']);
+  assert.equal(items[0].media.length, 0);
+  assert.equal(items[1].media.length, 1);
+});
+
+test('inline photography keeps its place, caption and alt text across a JSON bridge', () => {
+  const html = '<p>Before</p><img src="photo.jpg" alt="Harbor"><p>After</p><img src="javascript:foo">';
+  const feeds = [
+    `<rss><channel><title>A</title><item><description><![CDATA[${html}]]></description></item></channel></rss>`,
+    `<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><entry><content type="html"><![CDATA[${html}]]></content></entry></feed>`,
+    JSON.stringify({title:'A',items:[{image:'photo.jpg',content_html:html,attachments:[{url:'photo.jpg',mime_type:'image/jpeg'}]}]}),
+  ];
+  for (const raw of feeds) {
+    const [item] = parseSubscription(raw, source).items;
+    assert.equal(item.image, 'https://news.example/photo.jpg');
+    const { blocks } = article(JSON.parse(JSON.stringify(item)));
+    assert.deepEqual(blocks.map(b => b.type), ['paragraph','image','paragraph']);
+    assert.equal(blocks[1].alt, 'Harbor');
+    assert.equal(blocks[2].text, 'After');
+  }
+});
+
+test('daily editions pass through only the corresponding article image', () => {
+  const articles = [{title:'A',image:'https://news.example/a.jpg'}, {title:'B'}, {title:'C',image:'data:image/jpeg,foo'}];
+  const items = edition({date,articles},source);
+  assert.deepEqual(items.map(a => a.image), [articles[0].image,undefined,undefined]);
+});

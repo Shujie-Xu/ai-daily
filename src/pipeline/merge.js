@@ -77,11 +77,15 @@ for (const f of files) {
 stats.in = allItems.length;
 
 // Filter: dedup → score → recency
-const seen = new Set();
-let kept = [];
+const seen = new Map();
 for (const item of allItems) {
   const url = normalizeUrl(item.url || item.link || '');
-  if (!url || seen.has(url) || seenUrls.has(url)) { stats.dupUrl++; continue; }
+  if (!url || seenUrls.has(url)) { stats.dupUrl++; continue; }
+  if (seen.has(url)) {
+    if (item.image) seen.get(url).image ||= item.image;
+    stats.dupUrl++;
+    continue;
+  }
 
   // Tavily score filter (RSS items have no score → keep them)
   const score = typeof item.score === 'number' ? item.score : null;
@@ -96,12 +100,11 @@ for (const item of allItems) {
   if (!pubDate || isNaN(pubDate)) { stats.undated++; continue; }
   if (pubDate < cutoff) { stats.tooOld++; continue; }
 
-  seen.add(url);
-  kept.push({ ...item, url });
+  seen.set(url, { ...item, url });
 }
 
 // Sort by score (desc) then by date (desc) so per-host cap keeps the best
-kept.sort((a, b) => {
+const kept = [...seen.values()].sort((a, b) => {
   const sa = typeof a.score === 'number' ? a.score : 0.5;
   const sb = typeof b.score === 'number' ? b.score : 0.5;
   if (sb !== sa) return sb - sa;

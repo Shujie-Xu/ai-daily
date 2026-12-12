@@ -1,4 +1,4 @@
-import { decode, http, plain } from './formats.mjs';
+import { decode, embedded, http, readHTML } from './formats.mjs';
 export { exportOPML } from './formats.mjs';
 export { edition } from './edition.mjs';
 
@@ -36,16 +36,26 @@ export function normalize(feed, source, base = http(source)) {
     const url = http(item.url, base) || http(item.external_url, base);
     const ext = (item._edition?.version ?? 1) === 1 ? item._edition || {} : {};
     const time = Date.parse(item.date_published || item.date_modified);
-    const body = String(item.content_text || (item.content_html && plain(String(item.content_html))) || item.summary || '');
+    const html = item.content_html && readHTML(String(item.content_html), base);
+    const body = String(item.content_text || html?.text || item.summary || '');
+    const inline = item[embedded] || (item.content_text ? [] : html?.images) || [];
     const attachments = Array.isArray(item.attachments) ? item.attachments : [];
     const media = [];
-    const image = http(item.image, base);
-    if (image) media.push({type:'image', url:image});
-    for (const a of attachments) {
-      const url = http(a?.url, base);
-      const type = /^(audio|video|image)\//i.exec(a?.mime_type)?.[1].toLowerCase();
-      if (url && type && url !== image) media.push({type, url});
+    const seen = new Set(inline.map(m => m.url));
+    function add(type, url) {
+      if (!type || !url || seen.has(url)) return;
+      media.push({type, url});
+      seen.add(url);
     }
+    const primary = http(item.image, base);
+    add('image', primary);
+    for (const a of attachments) {
+      const type = /^(audio|video|image)\//i.exec(a?.mime_type)?.[1].toLowerCase();
+      add(type, http(a?.url, base));
+    }
+    media.push(...inline);
+    if (!media.some(m => m.type === 'image')) add('image', html?.images[0]?.url || http(item.thumbnail, base));
+    const image = primary || media.find(m => m.type === 'image')?.url || '';
     return {
       id: JSON.stringify([source, item.id || url || [item.title, time]]),
       url, title: String(item.title || body.slice(0, 80) || '无标题'), source, publisher: title,
@@ -53,15 +63,24 @@ export function normalize(feed, source, base = http(source)) {
       date: issueDate(ext.date),
       headline: String(ext.headline || ''), subhead: String(ext.subhead || ''),
       section: String(ext.section || ''), category: String(ext.category || item.tags?.[0] || ''),
-      summary: String(item.summary || body), body, context: String(ext.context || ''), media,
+      summary: String(item.summary || body), body, context: String(ext.context || ''), image, media,
     };
   });
   return { title, items };
 }
 
 export function article(item) {
-  const blocks = [...item.media];
-  for (const text of paragraphs(item.body)) blocks.push({ type:'paragraph', text });
+  const blocks = [];
+  let start = 0;
+  function appendText(end) {
+    for (const text of paragraphs(item.body.slice(start, end))) blocks.push({ type:'paragraph', text });
+    start = end;
+  }
+  for (const {offset, ...block} of item.media) {
+    if (offset != null) appendText(offset);
+    blocks.push(block);
+  }
+  appendText(item.body.length);
   if (item.context) blocks.push({ type:'context', text:item.context });
   if (item.url) blocks.push({ type:'source', url:item.url });
   return { title:item.title, blocks };

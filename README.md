@@ -23,22 +23,36 @@ Folio 支持 RSS、Atom、JSON Feed 及本地文件。期刊保留作者编排�
     "title": "海岸线的冬天",
     "date_published": "2026-01-01T09:00:00+08:00",
     "content_text": "从北岸出发，沿着潮线往南走。",
-    "_edition": { "date": "2026-01-01", "section": "旅行", "category": "随笔", "context": "冬季专栏第一篇。" }
+    "_edition": { "version": 1, "date": "2026-01-01", "section": "旅行", "category": "随笔", "context": "冬季专栏第一篇。" }
   }]
 }
 ```
 
-同一源内，`date` 标识期次，连续同名的 `section` 组成板块，数组顺序决定阅读顺序。`category` 是文章分类，`context` 是文末背景。图片和音视频使用标准 `image` 和 `attachments` 字段。省略期次的内容仍可在动态里阅读。
+同一源内，`date` 标识期次，连续同名的 `section` 组成板块，数组顺序决定阅读顺序。每期第一篇为头条。可选的 `headline` 与 `subhead` 只影响头版展示，详情页始终使用原始 `title`。`category` 是文章分类，`context` 是文末背景。图片和音视频使用标准 `image` 和 `attachments` 字段。
+
+未写 `version` 时按第 1 版读取。遇到未知版本、缺少期次或日期无效时，文章仍进入动态。RSS 和 Atom 使用同一套动态与正文编排。
 
 ## 共享渲染内核
 
-`src/core.mjs` 是纯 JavaScript 模块，不依赖 DOM、网络、数据库或 Node API。各平台自行读取订阅、解析 XML、处理 HTML 并解析相对地址，再调用三个函数。输入输出均可通过 JSON 传给原生视图。
+`src/core.mjs` 是统一入口。网页和原生客户端负责请求、存储与绘制。内核负责格式解析、相对地址、纯文本、媒体和版面结构，输入输出都能通过 JSON 传递。
 
-- `normalize(feed, source)` 接收带纯文本正文与绝对地址的 JSON Feed 对象和稳定的来源标识，返回统一的文章模型。
-- `layout(items, { mode, date, query })` 输出期次、板块和有序条目。`mode` 可选 `edition`、`timeline` 或 `saved`。
+```js
+import { parseSubscription, layout, article } from './src/core.mjs';
+
+const feed = parseSubscription(text, sourceId, responseUrl);
+if (feed.format !== 'opml') {
+  const plan = layout(feed.items, { mode: 'timeline' });
+  const first = plan.sections[0]?.items[0];
+  if (first) console.log(article(first));
+}
+```
+
+- `parseSubscription(text, sourceId, responseUrl)` 接受原始文本。用稳定的来源标识生成文章 ID，用重定向后的 URL 解析相对链接。第三个参数默认是来源标识。RSS、Atom 和 JSON Feed 返回 `{ format, title, items }`，OPML 返回去重的 `{ format: 'opml', sources }`。用 `exportOPML(sources)` 导出订阅地址。
+- `normalize(feed, sourceId)` 接受已解码的 JSON Feed 对象。日报发布脚本和往期阅读使用 `edition(archive, baseUrl)` 将旧归档转换为同一格式的条目。
+- `layout(items, { mode, date, query })` 输出 `issues`、`date`、`leadId` 和有序的 `sections`。单源期刊使用 `edition`，混合动态使用 `timeline`，收藏顺序使用 `saved`。
 - `article(item)` 输出标题和有序内容块，类型包括 `paragraph`、`context`、`source`、`image`、`audio` 和 `video`。
 
-网页适配层在 `src/reader/`。用 `node --test src/core.test.mjs` 可在无浏览器环境验证内核。
+安装依赖后执行 `npm test`。运行 `npm run core` 生成可嵌入 JavaScriptCore 等引擎的单文件 `tmp/folio.js`，加载后通过全局对象 `Folio` 调用上述函数。运行 `npm run feeds` 会生成网页使用的 ES 模块。
 
 ## 架构
 
@@ -48,7 +62,9 @@ config/prompts/daily-run.md  ← agent 日常运行入口提示词
 src/fetch/                   ← 数据抓取脚本
 src/pipeline/                ← 合并、去重、清理
 src/render/                  ← HTML、RSS 和 JSON Feed 生成
-src/core.mjs                 ← 跨平台内容编排
+src/core.mjs                 ← 跨平台内核入口与内容编排
+src/formats.mjs              ← RSS、Atom、JSON Feed 与 OPML 的解析
+src/edition.mjs              ← 日报归档到期刊条目的转换
 src/reader/                  ← Folio 网页客户端
 state/                       ← 跨次去重状态（seen-urls.json, seen-events.json）
 tmp/                         ← 中间产物（不提交）

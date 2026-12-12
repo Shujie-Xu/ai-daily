@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { edition } from '../reader/edition.mjs';
+import { build } from 'esbuild';
+import { edition } from '../edition.mjs';
 
 const root = path.resolve(process.argv[2] || 'docs');
 const base = 'https://shujie-xu.github.io/ai-daily/';
@@ -50,7 +51,10 @@ write('feed.json', JSON.stringify({
   home_page_url: base, feed_url: base + 'feed.json', items: issues.flat(),
 }));
 fs.cpSync(fileURLToPath(new URL('../reader/', import.meta.url)), path.join(root, 'reader'), { recursive: true });
-fs.copyFileSync(new URL('../core.mjs', import.meta.url), path.join(root, 'core.mjs'));
+await build({
+  entryPoints: [fileURLToPath(new URL('../core.mjs', import.meta.url))],
+  outfile: path.join(root, 'core.mjs'), bundle: true, format: 'esm', minify: true, target: 'es2020',
+});
 
 // Older publishing clients still send their own copy of the homepage.
 const home = read('index.html');

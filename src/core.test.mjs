@@ -1,6 +1,8 @@
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { build } from 'esbuild';
 import assert from 'node:assert/strict';
-import { normalize, layout, article } from './core.mjs';
+import { normalize, layout, article, parseSubscription, exportOPML, edition } from './core.mjs';
 
 const date = '2026-01-01';
 const { items } = normalize({ title: 'Weekly', items: [
@@ -25,4 +27,73 @@ test('article blocks survive a JSON round trip and omit unsupported links', () =
   const result = article(JSON.parse(JSON.stringify(items[0])));
   assert.deepEqual(result.blocks.map(b => b.type), ['audio', 'paragraph', 'paragraph', 'context', 'source']);
   assert.equal(article(items[2]).blocks.length, 0);
+});
+
+const source = 'https://news.example/feed.xml';
+
+test('RSS keeps the full text, sections and attachments without markup', () => {
+  const feed = parseSubscription(`<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+    <title>Morning</title><item><guid>a</guid><link>/a</link>
+    <description>Short</description><content:encoded><![CDATA[<p>A &amp; B</p><script>ignore</script><p>C</p>]]></content:encoded>
+    <enclosure url="a.mp3" type="audio/mpeg"/></item></channel></rss>`, source);
+  assert.equal(feed.format, 'rss');
+  const [item] = feed.items;
+  assert.equal(item.url, 'https://news.example/a');
+  assert.equal(item.summary, 'Short');
+  assert.equal(item.body, 'A & B\nC');
+  assert.deepEqual(item.media, [{type:'audio', url:'https://news.example/a.mp3'}]);
+});
+
+test('Atom resolves xml:base, keeps literal text, and reads multiple enclosures', () => {
+  const feed = parseSubscription(`<feed xmlns="http://www.w3.org/2005/Atom" xml:base="posts/">
+    <title>Updates</title><entry xml:base="2026/"><title>Text &lt;b&gt;</title>
+    <link href="first"/><link rel="enclosure" href="../cover.png" type="image/png"/>
+    <link rel="enclosure" href="read.mp3" type="audio/mpeg"/>
+    <content type="html">&lt;p&gt;One&lt;br&gt;Two&lt;/p&gt;</content></entry></feed>`, source, 'https://cdn.example/feed');
+  assert.equal(feed.format, 'atom');
+  const [item] = feed.items;
+  assert.equal(item.title, 'Text <b>');
+  assert.equal(item.body, 'One\nTwo');
+  assert.equal(item.url, 'https://cdn.example/posts/2026/first');
+  assert.deepEqual(item.media.map(a => a.url), ['https://cdn.example/posts/cover.png','https://cdn.example/posts/2026/read.mp3']);
+});
+
+test('JSON Feed supports edition v1, ignores unknown versions and invalid dates', () => {
+  const items = edition({date,articles:[{title:'A long headline：subtitle here', heat:5, url:source, audio_url:'audio.mp3'}]}, source);
+  items.push({id:'b', _edition:{version:2, date}}, {id:'c', _edition:{date:'2026-02-30'},
+    url:'javascript:alert(0)', content_html:'<style>ignore</style>Text', attachments:[null]});
+  const feed = parseSubscription(JSON.stringify({title:'Daily', items}), source);
+  const plan = layout(feed.items, {mode:'edition'});
+  assert.deepEqual(plan.issues, [date]);
+  assert.equal(plan.leadId, feed.items[0].id);
+  assert.equal(plan.sections[0].items.length, 1);
+  assert.equal(feed.items[0].headline, 'A long headline');
+  assert.equal(feed.items[0].subhead, 'subtitle here');
+  assert.equal(article(feed.items[0]).title, items[0].title);
+  assert.equal(feed.items[2].body, 'Text');
+  assert.equal(feed.items[2].url, '');
+  assert.equal(layout(feed.items).sections.flatMap(s => s.items).length, 3);
+});
+
+test('OPML round trips names and addresses, deduplicates, and excludes local files', () => {
+  const entry = {name:'A & "B"', url:source+'?a=1&b=2'};
+  const xml = exportOPML([entry, entry, {name:'Snapshot',url:'local:feed.xml'}]);
+  assert.deepEqual(parseSubscription(xml, 'file'), {format:'opml',sources:[entry]});
+});
+
+test('invalid XML, DTDs and broken feeds fail during parsing', () => {
+  for (const raw of ['<!DOCTYPE rss><rss/>','<feed><title>x</feed>', '<html/>','{"title":"x","items":[null]}']) {
+    assert.throws(() => parseSubscription(raw, source));
+  }
+});
+
+test('standalone bundle works without browser or Node globals', async () => {
+  const result = await build({
+    entryPoints:['src/core.mjs'], bundle:true, format:'iife', globalName:'Folio',
+    platform:'neutral', mainFields:['module','main'], target:'es2020', write:false,
+  });
+  const core = runInNewContext(result.outputFiles[0].text + ';Folio');
+  const feed = core.parseSubscription('<rss><channel><title>A</title><item><description>Hello</description></item></channel></rss>', source);
+  const item = core.layout(feed.items).sections[0].items[0];
+  assert.equal(core.article(item).blocks[0].text, 'Hello');
 });

@@ -1,6 +1,17 @@
-// Portable render model. Adapters supply JSON Feed items with plain text and resolved URLs.
-function link(url) {
-  return typeof url === 'string' && /^https?:\/\/[^\s/]+/i.test(url) ? url : '';
+import { decode, http, plain } from './formats.mjs';
+export { exportOPML } from './formats.mjs';
+export { edition } from './edition.mjs';
+
+export function parseSubscription(input, source, base = source) {
+  const data = decode(input, http(base));
+  if (data.format === 'opml') return data;
+  return { format:data.format, ...normalize(data.feed, source, http(base)) };
+}
+
+function issueDate(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(date)) return '';
+  const time = Date.parse(date);
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(date) ? date : '';
 }
 
 function paragraphs(text) {
@@ -17,23 +28,30 @@ function paragraphs(text) {
   return result;
 }
 
-export function normalize(feed, source) {
-  if (!Array.isArray(feed.items) || !feed.title) throw Error('缺少订阅标题或条目');
-  const title = String(feed.title);
+export function normalize(feed, source, base = http(source)) {
+  if (!Array.isArray(feed?.items) || typeof feed.title !== 'string' || !feed.title.trim()) throw Error('缺少订阅标题或条目');
+  const title = feed.title.trim();
   const items = feed.items.map(item => {
-    const url = link(item.url || item.external_url);
-    const ext = item._edition || {};
+    if (!item || typeof item !== 'object') throw Error('订阅条目格式错误');
+    const url = http(item.url, base) || http(item.external_url, base);
+    const ext = (item._edition?.version ?? 1) === 1 ? item._edition || {} : {};
     const time = Date.parse(item.date_published || item.date_modified);
-    const body = String(item.content_text || item.summary || '');
+    const body = String(item.content_text || (item.content_html && plain(String(item.content_html))) || item.summary || '');
     const attachments = Array.isArray(item.attachments) ? item.attachments : [];
-    const media = attachments.filter(a => link(a?.url) && /^(audio|video|image)\//.test(a.mime_type))
-      .map(a => ({ type:a.mime_type.split('/')[0], url:a.url }));
-    if (link(item.image) && !media.some(a => a.url === item.image)) media.unshift({ type:'image', url:item.image });
+    const media = [];
+    const image = http(item.image, base);
+    if (image) media.push({type:'image', url:image});
+    for (const a of attachments) {
+      const url = http(a?.url, base);
+      const type = /^(audio|video|image)\//i.exec(a?.mime_type)?.[1].toLowerCase();
+      if (url && type && url !== image) media.push({type, url});
+    }
     return {
       id: JSON.stringify([source, item.id || url || [item.title, time]]),
       url, title: String(item.title || body.slice(0, 80) || '无标题'), source, publisher: title,
       time: Number.isFinite(time) ? time : 0,
-      date: /^\d{4}-\d\d-\d\d$/.test(ext.date) && Number.isFinite(Date.parse(ext.date)) ? ext.date : '',
+      date: issueDate(ext.date),
+      headline: String(ext.headline || ''), subhead: String(ext.subhead || ''),
       section: String(ext.section || ''), category: String(ext.category || item.tags?.[0] || ''),
       summary: String(item.summary || body), body, context: String(ext.context || ''), media,
     };
@@ -64,5 +82,5 @@ export function layout(items, { mode = 'timeline', date, query = '' } = {}) {
     if (!sections.length || sections[sections.length - 1].key !== key) sections.push({key, items:[]});
     sections[sections.length - 1].items.push(item);
   }
-  return { issues, date:active, sections };
+  return { issues, date:active || '', leadId:edition && visible.length ? visible[0].id : '', sections };
 }

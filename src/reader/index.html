@@ -14,23 +14,19 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <aside>
-    <a class="brand" href="./"><img src="mark.svg" alt="" width="32" height="32">Folio</a>
-    <nav aria-label="阅读"></nav>
-    <div class="library">
-      <div class="line"><h3>我的订阅</h3><button data-action="add" title="添加订阅"></button></div>
-      <div id="sources"></div>
-    </div>
-    <button data-action="theme" title="切换明暗"></button>
-  </aside>
   <header>
-    <button data-action="sidebar" title="收起或展开侧栏"></button>
-    <b id="heading">期刊</b>
+    <a class="brand" href="./"><img src="mark.svg" alt="" width="23" height="23">Folio</a>
+    <nav aria-label="阅读"></nav>
     <div class="tools">
-      <button data-action="search" title="搜索"></button>
-      <button data-action="refresh" title="刷新订阅"></button>
-      <button data-action="theme" title="切换明暗"></button>
-      <button class="primary" data-action="add" title="添加订阅"></button>
+      <button data-action="search" aria-label="搜索" title="搜索"></button>
+      <button data-action="more" aria-label="更多" title="更多" popovertarget="menu"></button>
+    </div>
+    <div id="menu" popover>
+      <button data-action="add">添加订阅</button>
+      <button data-action="refresh">刷新订阅</button>
+      <button data-action="rss">订阅 AI Daily</button>
+      <button data-action="compact"></button>
+      <button data-action="theme"></button>
     </div>
   </header>
   <main><p class="empty">正在打开期刊…</p></main>

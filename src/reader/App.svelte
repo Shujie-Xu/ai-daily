@@ -154,11 +154,8 @@
 
 <svelte:window onpopstate={pop} onkeydown={key} onscroll={()=>small=scrollY>96}/>
 <header>
-  <a href="./" class="brand" onclick={e=>{e.preventDefault();go('首页')}}>Folio<span>.</span></a>
-  <div class="tools">
-    <button aria-label="搜索" title="搜索" aria-pressed={tab==='搜索'} onclick={()=>go('搜索')}><Icon name="search"/></button>
-    <button aria-label="更多" popovertarget="menu"><Icon name="more"/></button>
-  </div>
+  <a href="./" class="brand" aria-label="Folio" onclick={e=>{e.preventDefault();go('首页')}}><img src={document.querySelector('link[rel=icon]').href} alt=""/>Folio</a>
+  <button class="more" aria-label="更多" title="更多" popovertarget="menu"><Icon name="more"/></button>
   <div id="menu" popover="auto" bind:this={menu} onclickcapture={()=>menu.hidePopover()} role="group">
     <button onclick={()=>manage={kind:'添加订阅'}}><Icon name="add"/>添加订阅</button>
     <button onclick={()=>refresh()} disabled={loading}><Icon name="refresh"/>刷新订阅</button>
@@ -166,10 +163,22 @@
     <button onclick={()=>{dark=!dark;save('dark',dark)}}><Icon name={dark?'sun':'theme'}/>{dark?'浅色模式':'深色模式'}</button>
   </div>
 </header>
-<nav aria-label="阅读" class:small class:inactive={active<0} style:--at={active}>
-  {#each tabs as t,i}
-    <button aria-label={t} aria-pressed={active===i} onclick={()=>go(t)}><Icon name={t}/><span>{t}</span></button>
-  {/each}
+<nav aria-label="阅读" class:small>
+  <button class="find" aria-label="搜索" title="搜索" aria-pressed={tab==='搜索'} onclick={()=>go('搜索')}>
+    <Icon name="search"/><span>搜索</span>
+  </button>
+  <div class="tabs" class:inactive={active<0} style:--at={active}>
+    {#each tabs as t,i}
+      <button aria-label={t} aria-pressed={active===i} onclick={()=>go(t)}><Icon name={t}/><span>{t}</span></button>
+    {/each}
+  </div>
+  <div class="following">
+    <h2>我的订阅</h2>
+    {#each sources as s (s.url)}
+      <button aria-pressed={route.url===s.url} onclick={()=>go('订阅',s.url)}><Icon name="channel"/><span>{s.name}</span></button>
+    {/each}
+    <button class="add-source" onclick={()=>manage={kind:'添加订阅'}}><Icon name="add"/>添加订阅</button>
+  </div>
 </nav>
 
 {#snippet pub(plan,source=null)}

@@ -1,6 +1,6 @@
 <script>
   import { SvelteSet } from 'svelte/reactivity';
-  import { daily, host, stamp, format, headline, photo, summary } from './library.js';
+  import { daily, host, stamp, format, language, headline, photo, summary } from './library.js';
   import Icon from './Icon.svelte';
 
   let {plan,source,query,dates,enter,changeIssue,rss,open,marks,bookmark,compact} = $props();
@@ -11,10 +11,6 @@
   const index = $derived(dates.indexOf(plan.date));
   const issue = $derived(dates.length > 0);
   const sections = $derived(plan.sections.map(s=>({...s, items:lead && s.items[0]===lead ? s.items.slice(1) : s.items})).filter(s=>s.items.length));
-  function publisher(a) {
-    if (!source) return a.publisher;
-    return host(a.url);
-  }
   function excerpt(a) {
     if (query) {
       const text = a.body.replace(/\*\*/g,' ');
@@ -28,20 +24,21 @@
 
 {#snippet story(a,cover=false)}
   {@const image = !compact && photo(a)}
+  {@const publisher = source ? host(a.url) : a.publisher}
   {@const title = !compact && a.headline || a.title}
   {@const dek = excerpt(a)}
   {@const marked = marks.has(a.id)}
-  <article class:lead={cover} class:plain={!image || missing.has(image)}>
+  <article lang={language(title)} class:lead={cover} class:plain={!image || missing.has(image)}>
     <button class="story" onclick={()=>open(all,all.indexOf(a))}>
       {#if image && !missing.has(image)}
-        <span class="frame"><img src={image} onload={e=>{if(cover)e.target.closest('.story').style.setProperty('--art','url('+JSON.stringify(e.target.currentSrc)+')')}} loading={cover?'eager':'lazy'} alt="" decoding="async" onerror={()=>missing.add(image)}/></span>
+        <span class="frame"><img src={image} loading={cover?'eager':'lazy'} alt="" decoding="async" onerror={()=>missing.add(image)}/></span>
       {/if}
       <span class="copy">
-        <span class="meta">{publisher(a)}{#if a.category}<span>{a.category}</span>{/if}</span>
+        {#if a.category}<span class="category">{a.category}</span>{/if}
         <strong>{@html headline(title)}</strong>
         {#if !compact && (cover || !plan.leadId || a.subhead) && dek && dek!==title}
-          {#if source && a.subhead && summary(a) && summary(a)!==a.title}
-            <span class="dek lead-text">{summary(a).slice(0,300)}</span>
+          {#if cover && a.subhead && summary(a) && summary(a)!==a.title}
+            <span class="dek full">{summary(a).slice(0,300)}</span>
           {/if}
           {@const offset = query?dek.toLowerCase().indexOf(query.toLowerCase()):-1}
           <span class="dek">
@@ -49,6 +46,7 @@
             {:else}{dek.slice(0,300)}{/if}
           </span>
         {/if}
+        <span class="byline">{publisher}</span>
       </span>
     </button>
     <button class="mark" aria-label={marked?'取消收藏':'收藏'} aria-pressed={marked} onclick={()=>bookmark(a)}><Icon name="收藏"/></button>
@@ -74,7 +72,7 @@
           {#if source.url===daily}<button aria-label="订阅 AI Daily" onclick={rss}><Icon name="rss"/></button>{/if}
         </div>
       {:else if stamp(first)}
-        <small>{format(stamp(first),{month:'long',day:'numeric',weekday:'short'})}</small>
+        <small>{format(stamp(first),{month:'long',day:'numeric'})} {format(stamp(first),{weekday:'short'})}</small>
       {/if}
       <button class="quick" onclick={()=>open(all,0,true)}><Icon name="quick"/>速览</button>
     </div>
@@ -84,7 +82,7 @@
     <div class="contents" class:headlines={compact}>
       {#each sections as section}
         <section>
-          {#if section.key}<h2>{plan.leadId?section.key:dateLabel(section.key)}</h2>{/if}
+          {#if section.key}<h2 class:date={!plan.leadId}>{plan.leadId?section.key:dateLabel(section.key)}</h2>{/if}
           {#each section.items as a}{@render story(a)}{/each}
         </section>
       {/each}

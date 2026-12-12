@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { article } from '../core.mjs';
-  import { get, save, host, photo, summary, headline, stamp, format } from './library.js';
+  import { get, save, host, photo, summary, headline, stamp, format, language } from './library.js';
   import Icon from './Icon.svelte';
   let {items, i, quick, close, marks, bookmark, move} = $props();
   let index = $state(untrack(()=>i)), brief = $state(untrack(()=>quick)), settings = $state(false);
@@ -176,14 +176,16 @@
 <svelte:window onpopstate={syncGallery} onkeydown={keys} onpagehide={remember}/>
 {#snippet picture(url,alt='')}
   <button class="photo" aria-label="查看原图" onclick={()=>enlarge(url)}>
-    <img draggable="false" src={url} alt={alt||''} onerror={e=>e.target.parentElement.hidden=true}/>
+    <img draggable="false" src={url} alt={alt||''}
+      onload={e=>e.currentTarget.closest('.digest')?.style.setProperty('--art','url('+JSON.stringify(e.currentTarget.currentSrc)+')')}
+      onerror={e=>e.target.parentElement.hidden=true}/>
   </button>
 {/snippet}
 
 {#snippet content(a)}
   {@const split=a.headline && a.subhead && a.title===a.headline+'：'+a.subhead}
   {@const pic=photo(a)}
-  <div class="reading" class:digest={brief}>
+  <div class="reading" lang={language(a.title+a.body.slice(0,90))} class:digest={brief}>
     {#if brief && pic}{@render picture(pic)}{/if}
     <div class="meta">{a.publisher}{#if a.category}<span>{a.category}</span>{/if}
       {#if stamp(a)}<span>{format(stamp(a),{month:'long',day:'numeric'})}</span>{/if}
@@ -242,8 +244,16 @@
   </div>
   <div class="pager">
     <button aria-label="上一篇" disabled={!index} onclick={()=>turn(index-1)}><Icon name="prev"/></button>
-    <span aria-live="polite">{index+1} <small>/ {items.length}</small></span>
-    {#if items.length>1}<input type="range" min="1" max={items.length} value={index+1} aria-label="跳到文章" style:--fill={index/(items.length-1)*100+'%'} oninput={e=>turn(+e.currentTarget.value-1)}/>{/if}
+    {#if brief && items.length>1 && items.length<=7}
+      <div class="dots">
+        {#each items as a,j}
+          <button aria-label={a.title} aria-current={index===j} onclick={()=>turn(j)}></button>
+        {/each}
+      </div>
+    {:else}
+      <span aria-live="polite">{index+1} <small>/ {items.length}</small></span>
+      {#if items.length>1}<input type="range" min="1" max={items.length} value={index+1} aria-label="跳到文章" style:--fill={index/(items.length-1)*100+'%'} oninput={e=>turn(+e.currentTarget.value-1)}/>{/if}
+    {/if}
     <button aria-label="下一篇" disabled={!items[index+1]} onclick={()=>turn(index+1)}><Icon name="next"/></button>
   </div>
   {#if notice}<div id="toast" role="status">{notice}</div>{/if}

@@ -24,13 +24,23 @@ export function http(value) {
   return '';
 }
 
+export function language(text) {
+  if (/\p{Script=Han}/u.test(text)) return 'zh-CN';
+  if (/[A-Za-z]/.test(text) && !/[^\p{Script=Latin}\p{N}\p{P}\p{Z}\p{S}\s]/u.test(text)) return 'en';
+}
+
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const words = Intl.Segmenter && new Intl.Segmenter('zh', {granularity:'word'});
 export function headline(title) {
-  const html = esc(title).replace(/[a-z0-9.]+(?:-[a-z0-9.]+)+/gi, '<span>$&</span>');
-  if (!words) return html;
-  return html.replace(/\p{Script=Han}{2,}/gu, run =>
-    '<span class="han">' + Array.from(words.segment(run), w => w.segment).join('<wbr>') + '</span>');
+  if (!words || !/\p{Script=Han}/u.test(title)) return esc(title);
+  const runs = title.split(/(\p{Script=Han}+|[a-z0-9]+(?:[. +-][a-z0-9]+)*)/giu);
+  return runs.map((run,i) => {
+    if (i%2===0) return !run && i>0 && i<runs.length-1 ? ' ' : esc(run);
+    if (/\p{Script=Han}/u.test(run)) {
+      return '<span class="han">' + Array.from(words.segment(run), w => w.segment).join('<wbr>') + '</span>';
+    }
+    return run.length <= 18 ? '<span class="term">' + run + '</span>' : run;
+  }).join('');
 }
 
 export function errorMessage(e) {

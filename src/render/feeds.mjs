@@ -56,7 +56,7 @@ write('feed.json', JSON.stringify({
 }));
 const reader = fileURLToPath(new URL('../reader/', import.meta.url));
 fs.mkdirSync(path.join(root,'reader'), {recursive:true});
-for (const name of ['index.html','style.css','mark.svg']) {
+for (const name of ['index.html','style.css','mark.svg','touch.png']) {
   fs.copyFileSync(path.join(reader,name), path.join(root,'reader',name));
 }
 await build({
@@ -77,9 +77,9 @@ await build({
 });
 
 // Publish one consistent set of resources even when Pages caches each URL separately.
-const versioned = file => path.basename(file) + '?v=' + createHash('sha256').update(read(file)).digest('hex').slice(0,12);
+const versioned = file => path.basename(file) + '?v=' + createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex').slice(0,12);
 write('reader/app.js', read('reader/app.js').replaceAll('../core.mjs', '../' + versioned('core.mjs')));
-write('reader/index.html', read('reader/index.html').replace(/"(style\.css|app\.js|mark\.svg)"/g,
+write('reader/index.html', read('reader/index.html').replace(/"(style\.css|app\.js|mark\.svg|touch\.png)"/g,
   (_, file) => '"' + versioned('reader/' + file) + '"'));
 
 // Older publishing clients still send their own copy of the homepage.

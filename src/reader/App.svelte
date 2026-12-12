@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { latest, layout, normalize, edition } from '../core.mjs';
-  import { daily, get, save, stamp, format, readFeed, errorMessage, exportList, photo } from './library.js';
+  import { brand, daily, get, save, stamp, format, readFeed, errorMessage, exportList, photo } from './library.js';
   import Icon from './Icon.svelte';
   import Reader from './Reader.svelte';
   import Manage from './Manage.svelte';
@@ -154,7 +154,7 @@
 
 <svelte:window onpopstate={pop} onkeydown={key} onscroll={()=>small=scrollY>96}/>
 <header>
-  <a href="./" class="brand" aria-label="Folio" onclick={e=>{e.preventDefault();go('首页')}}><img src={document.querySelector('link[rel=icon]').href} alt=""/>Folio</a>
+  <a href="./" class="brand" onclick={e=>{e.preventDefault();go('首页')}}><img src={document.querySelector('link[rel=icon]').href} alt=""/>{brand}</a>
   <button class="more" aria-label="更多" title="更多" popovertarget="menu"><Icon name="more"/></button>
   <div id="menu" popover="auto" bind:this={menu} onclickcapture={()=>menu.hidePopover()} role="group">
     <button onclick={()=>manage={kind:'添加订阅'}}><Icon name="add"/>添加订阅</button>

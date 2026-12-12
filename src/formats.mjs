@@ -117,9 +117,9 @@ export function decode(input, base) {
   return {format:atom ? 'atom' : 'rss', feed:{title, items}};
 }
 
-export function exportOPML(sources) {
+export function exportOPML(sources, title = 'Subscriptions') {
   const escape = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
   const entries = sources.filter(s => http(s.url)).map(s =>
     `<outline type="rss" text="${escape(s.name)}" xmlUrl="${escape(s.url)}"/>`);
-  return `<?xml version="1.0" encoding="utf-8"?><opml version="2.0"><head><title>Folio</title></head><body>${entries.join('')}</body></opml>`;
+  return `<?xml version="1.0" encoding="utf-8"?><opml version="2.0"><head><title>${escape(title)}</title></head><body>${entries.join('')}</body></opml>`;
 }

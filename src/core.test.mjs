@@ -78,7 +78,8 @@ test('JSON Feed supports edition v1, ignores unknown versions and invalid dates'
 
 test('OPML round trips names and addresses, deduplicates, and excludes local files', () => {
   const entry = {name:'A & "B"', url:source+'?a=1&b=2'};
-  const xml = exportOPML([entry, entry, {name:'Snapshot',url:'local:feed.xml'}]);
+  const xml = exportOPML([entry, entry, {name:'Snapshot',url:'local:feed.xml'}], 'A & B');
+  assert.match(xml, /<title>A &amp; B<\/title>/);
   assert.deepEqual(parseSubscription(xml, 'file'), {format:'opml',sources:[entry]});
 });
 

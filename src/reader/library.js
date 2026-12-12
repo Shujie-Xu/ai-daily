@@ -1,5 +1,6 @@
 import { parseSubscription, exportOPML } from '../core.mjs';
 
+export const brand = document.querySelector('meta[name=application-name]').content;
 export const daily = new URL('../feed.json', location.href).href;
 export const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
 export const stamp = a => a?.date ? a.date+'T12:00:00' : a?.time;
@@ -56,9 +57,9 @@ export async function readFeed(source, file) {
 }
 
 export function exportList(sources) {
-  const data = exportOPML(sources);
+  const data = exportOPML(sources, brand);
   const a = document.createElement('a');
-  a.download = 'Folio.opml';
+  a.download = brand + '.opml';
   a.href = URL.createObjectURL(new Blob([data],{type:'text/xml'}));
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href),1000);

@@ -1,5 +1,4 @@
 import { article, layout, normalize, edition, parseSubscription, exportOPML } from '../core.mjs';
-import { printCover } from './cover.js';
 
 const $ = s => document.querySelector(s);
 const main = $('main'), panel = $('#panel');
@@ -83,7 +82,12 @@ function list(plan, grouped = false) {
   for (const {key,items} of plan.sections) {
     const label = grouped ? key || '本期内容' : key ? format(key+'T12:00:00') : '无日期';
     const lead = !compact && !rows.length && items[0].id === plan.leadId;
-    html += `<section class="${grouped && !compact ? 'edition' : 'stream'}">`;
+    let style = 'stream';
+    if (grouped && !compact) {
+      const cards = lead ? items.slice(1) : items;
+      style = cards.length > 1 && cards.every(a => a.image) ? 'edition photos' : 'edition';
+    }
+    html += `<section class="${style}">`;
     if (!lead) html += `<h2>${esc(label)}</h2>`;
     for (const item of items) {
       const i = rows.push(item)-1;
@@ -96,17 +100,18 @@ function list(plan, grouped = false) {
 function story(a, i, grouped, lead) {
   const domain = http(a.url) ? new URL(a.url).hostname.replace(/^www\./,'') : '';
   const meta = grouped ? [a.category, domain] : [sourceName(a.source) || a.publisher, a.category];
-  const image = http(a.media.find(m => m.type === 'image')?.url);
-  const art = lead && a.source === daily && !image;
+  const image = !compact && http(a.image ?? a.media.find(m => m.type === 'image')?.url);
+  const feature = lead || (image && i === 0 && (view === '单源' || view === '动态'));
   const title = lead && a.headline || a.title;
-  const summary = lead && a.subhead || brief(a);
-  return `<article class="${lead ? 'lead' : ''}">
+  const summary = brief(a);
+  return `<article class="${feature ? 'lead' : ''}">
     <button class="story" data-open="${i}">
-      ${art ? '<canvas aria-hidden="true"></canvas>' : image && !compact ? `<img src="${esc(image)}" loading="lazy" alt="">` : ''}
+      ${image ? `<img src="${esc(image)}" loading="${feature ? 'eager' : 'lazy'}" decoding="async" alt="">` : ''}
       <span class="copy">
         ${lead ? `<span class="kicker">${esc(lead)}</span>` : ''}
         <strong>${headline(title)}</strong>
-        ${!compact && summary && summary !== title ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
+        ${lead && a.subhead ? `<span class="subhead">${esc(a.subhead)}</span>` : ''}
+        ${!compact && summary && summary !== title && summary !== a.subhead ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
         <span class="meta">${meta.filter(Boolean).map(esc).join('<s>·</s>')}</span>
       </span>
     </button>
@@ -153,7 +158,6 @@ function render() {
         ${button('next','下一期','next',index <= 0 ? 'disabled' : '')}
       </div>
     </div>` + warning + list(plan,true);
-    if ($('canvas')) printCover($('canvas'), date);
     $('select').onchange = e => openIssue(e.target.value);
   } else if (view === '期刊') {
     main.innerHTML = warning + '<p class="empty">还没有分期出版的订阅。</p><button class="primary center" data-tab="动态">浏览全部动态</button>';
@@ -219,13 +223,13 @@ panel.onclick = e => {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) panel.close();
   }
 };
-function block({type, text, url}) {
+function block({type, text, url, alt}) {
   const src = esc(http(url));
   switch (type) {
     case 'paragraph': return `<p>${esc(text).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')}</p>`;
     case 'context': return `<blockquote><h3>背景</h3>${esc(text)}</blockquote>`;
     case 'source': return src ? `<a href="${src}" target="_blank" rel="noopener noreferrer">阅读原文 · ${esc(new URL(url).hostname)} ${icon('external')}</a>` : '';
-    case 'image': return `<img alt="" loading="lazy" src="${src}">`;
+    case 'image': return src ? `<img alt="${esc(alt)}" loading="lazy" decoding="async" src="${src}">` : '';
     case 'video': return `<video controls playsinline preload="none" src="${src}"></video>`;
     case 'audio': return `<audio controls preload="none" src="${src}"></audio>`;
   }
@@ -359,6 +363,12 @@ function exportList() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href),1000);
 }
+
+document.addEventListener('error', e => {
+  if (!e.target.matches?.('.story img,.reading img')) return;
+  e.target.closest('.photos')?.classList.remove('photos');
+  e.target.remove();
+}, true);
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button');

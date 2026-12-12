@@ -1,12 +1,11 @@
-import { article, layout, normalize, edition, parseSubscription, exportOPML } from '../core.mjs';
+import { article, latest, layout, normalize, edition, parseSubscription, exportOPML } from '../core.mjs';
 
 const $ = s => document.querySelector(s);
 const main = $('main'), panel = $('#panel');
 const base = new URL('../', location.href);
 const daily = new URL('feed.json', base).href;
 const icons = {
-  期刊:'M3 4h18v16H3z M7 8h5v4H7z M15 8h2m-2 4h2M7 16h10',
-  动态:'M4 18a2 2 0 1 0 0 4 2 2 0 1 0 0-4M3 10a11 11 0 0 1 11 11M3 3a18 18 0 0 1 18 18',
+  首页:'M3 4h18v16H3z M7 8h5v4H7z M15 8h2m-2 4h2M7 16h10',
   书架:'M4 4v16m4-16v16m4-13v13m3-16 5 16',
   收藏:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z',
   theme:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z',
@@ -30,14 +29,18 @@ function save(key, value) {
     return true;
   } catch { toast('本机存储空间不足，未保存'); return false; }
 }
-const tabs = ['期刊','动态','书架','收藏'];
+const tabs = ['首页','书架','收藏'];
 const feeds = new Map();
 let sources = get('sources', [{ url: daily, name: 'AI Daily' }]);
 let saved = get('saved', []), compact = get('compact', false);
-let view = '期刊', selected = daily, rows = [], archive = [], past, current, timer;
+let view = '首页', selected, rows = [], archive = [], past, current, timer;
 let date = new URL(location.href).searchParams.get('date') || '';
 if (!/^\d{4}-\d\d-\d\d$/.test(date)) date = '';
-if (date && !sources.some(s => s.url === daily)) sources.unshift({url:daily, name:'AI Daily'});
+selected = date ? daily : sources.find(s => s.url === history.state?.selected)?.url;
+if (selected) {
+  view = '订阅';
+  date ||= history.state?.date || '';
+}
 const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
 const day = str => format(str + 'T12:00:00', {year:'numeric',month:'long',day:'numeric',weekday:'long'});
 const sourceName = source => sources.find(s => s.url === source)?.name || feeds.get(source)?.title;
@@ -76,39 +79,37 @@ function badge(s) {
   return `<i class="badge${s.url === daily ? ' daily' : ''}">${esc(s.url === daily ? 'Ai' : Array.from(s.name)[0])}</i>`;
 }
 function list(plan, grouped = false) {
-  rows = [];
   if (!plan.sections.length) return `<p class="empty">${view === '收藏' ? '点击文章旁的书签，在这里继续阅读。' : '暂无内容'}</p>`;
   let html = '';
   for (const {key,items} of plan.sections) {
-    const label = grouped ? key || '本期内容' : key ? format(key+'T12:00:00') : '无日期';
-    const lead = !compact && !rows.length && items[0].id === plan.leadId;
+    const label = grouped ? key : key ? format(key+'T12:00:00') : '无日期';
+    const lead = !compact && items[0].id === plan.leadId;
     let style = 'stream';
     if (grouped && !compact) {
       const cards = lead ? items.slice(1) : items;
       style = cards.length > 1 && cards.every(a => a.image) ? 'edition photos' : 'edition';
     }
     html += `<section class="${style}">`;
-    if (!lead) html += `<h2>${esc(label)}</h2>`;
+    if (!lead && label) html += `<h2>${esc(label)}</h2>`;
     for (const item of items) {
-      const i = rows.push(item)-1;
-      html += story(item, i, grouped, lead && !i ? label : '');
+      html += story(item, rows.push(item)-1, grouped, lead && item === items[0], label);
     }
     html += '</section>';
   }
   return html;
 }
-function story(a, i, grouped, lead) {
+function story(a, i, grouped, lead, label) {
   const domain = http(a.url) ? new URL(a.url).hostname.replace(/^www\./,'') : '';
   const meta = grouped ? [a.category, domain] : [sourceName(a.source) || a.publisher, a.category];
   const image = !compact && http(a.image ?? a.media.find(m => m.type === 'image')?.url);
-  const feature = lead || (image && i === 0 && (view === '单源' || view === '动态'));
+  const feature = lead || (image && i === 0 && view === '订阅');
   const title = lead && a.headline || a.title;
   const summary = brief(a);
   return `<article class="${feature ? 'lead' : ''}">
     <button class="story" data-open="${i}">
       ${image ? `<img src="${esc(image)}" loading="${feature ? 'eager' : 'lazy'}" decoding="async" alt="">` : ''}
       <span class="copy">
-        ${lead ? `<span class="kicker">${esc(lead)}</span>` : ''}
+        ${lead && label ? `<span class="kicker">${esc(label)}</span>` : ''}
         <strong>${headline(title)}</strong>
         ${lead && a.subhead ? `<span class="subhead">${esc(a.subhead)}</span>` : ''}
         ${!compact && summary && summary !== title && summary !== a.subhead ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
@@ -122,11 +123,29 @@ function bookmark(item, i) {
   const on = isSaved(item);
   return button('bookmark', on ? '取消收藏' : '收藏', '收藏', `data-index="${i}" aria-pressed="${on}"`);
 }
+function home() {
+  return sources.map((s,i) => {
+    const plan = latest(feeds.get(s.url)?.items || []);
+    if (!plan.sections.length) return '';
+    const first = plan.sections[0].items[0];
+    const stamp = plan.date ? day(plan.date) : first.time ? format(first.time) : '';
+    return `<div class="publication">
+      <div class="mast"><h1><button data-source="${i}">${esc(s.name)}${icon('next')}</button></h1>
+      <small>${esc(stamp)}</small></div>${list(plan,true)}
+    </div>`;
+  }).join('');
+}
+
 function render() {
   navigation();
-  const issues = sources.filter(s => feeds.get(s.url)?.items?.some(a => a.date));
-  const errors = sources.filter(s => feeds.get(s.url)?.error);
+  rows = [];
+  const errors = sources.filter(s => (!selected || selected === s.url) && feeds.get(s.url)?.error);
   const warning = errors.length ? `<button class="warn" data-tab="书架">${errors.length} 个源未更新，前往书架查看 ↗</button>` : '';
+  if (view === '首页') {
+    const content = home();
+    main.innerHTML = warning + (content || (!warning ? '<button class="primary center" data-action="add">添加订阅</button>' : ''));
+    return;
+  }
   if (view === '书架') {
     main.innerHTML = `<div class="line"><h1>我的订阅</h1><button data-action="export">导出 OPML</button></div>
       <div class="shelf">${sources.map((s,i) => {
@@ -134,37 +153,42 @@ function render() {
         return `<div class="source"><button data-source="${i}">${badge(s)}<strong>${esc(s.name)}</strong>
         <small>${s.local ? '本地文件' : esc(new URL(s.url).host)}</small></button>
         ${feed?.error ? `<p class="warn">${esc(feed.error)}</p>` : ''}
-        <div class="line"><small>${s.url === daily ? archive.length + ' 期' : (feed?.items?.length || 0) + ' 篇'}</small><button data-edit="${i}">管理</button></div></div>`;
+        <div class="line"><small>${feed?.items?.some(a => a.date) ? '期刊' : (feed?.items?.length || 0) + ' 篇'}</small><button data-edit="${i}">管理</button></div></div>`;
       }).join('')}<button class="new" data-action="add">${icon('add')} 添加订阅</button></div>
       <p class="note">订阅和收藏保存在当前浏览器。可用 OPML 在设备间转移订阅地址。</p>`;
     return;
   }
-  if (view === '期刊' && issues.length) {
-    if (!issues.some(s => s.url === selected)) selected = issues[0].url;
-    const items = feeds.get(selected).items;
+  const items = view === '订阅' ? feeds.get(selected)?.items || [] : view === '收藏' ? saved : stories();
+  if (view === '订阅' && items.some(a => a.date)) {
     const archived = selected === daily && past?.date === date;
-    const plan = layout(archived ? past.items : items, {mode:'edition', date});
-    const dates = selected === daily && archive.length ? archive : plan.issues;
-    date = plan.date;
-    const index = dates.indexOf(date);
-    const strip = issues.length > 1 ? `<div class="strip">${issues.map(s => `<button data-source="${sources.indexOf(s)}" aria-pressed="${selected === s.url}">${esc(s.name)}</button>`).join('')}</div>` : '';
-    main.innerHTML = strip + `<div class="mast">
+    const extra = items.filter(a => !a.date);
+    const ungrouped = date === 'other' && extra.length > 0;
+    const issue = layout(archived ? past.items : items, {mode:'edition', date});
+    const dates = selected === daily && archive.length ? archive : issue.issues;
+    const index = ungrouped ? -1 : dates.indexOf(issue.date);
+    main.innerHTML = `<div class="mast">
       <h1>${esc(sourceName(selected))}</h1>
       <div class="issuebar">
         ${button('prev','上一期','prev',index < 0 || index === dates.length-1 ? 'disabled' : '')}
-        <label>${esc(day(date))} ${icon('down')}
-          <select aria-label="选择期次">${dates.map(d => `<option ${d === date ? 'selected' : ''}>${d}</option>`).join('')}</select>
+        <label>${ungrouped ? '未分期文章' : esc(day(issue.date))} ${icon('down')}
+          <select aria-label="选择期次">
+            ${dates.map((d,i) => `<option ${i === index ? 'selected' : ''}>${d}</option>`).join('')}
+            ${extra.length ? `<option value="other" ${ungrouped ? 'selected' : ''}>未分期文章</option>` : ''}
+          </select>
         </label>
         ${button('next','下一期','next',index <= 0 ? 'disabled' : '')}
+        ${selected === daily ? button('rss','订阅 AI Daily','rss') : ''}
       </div>
-    </div>` + warning + list(plan,true);
+    </div>` + warning + (ungrouped ? list(layout(extra)) : list(issue,true));
     $('select').onchange = e => openIssue(e.target.value);
-  } else if (view === '期刊') {
-    main.innerHTML = warning + '<p class="empty">还没有分期出版的订阅。</p><button class="primary center" data-tab="动态">浏览全部动态</button>';
   } else {
-    const items = view === '收藏' ? saved : view === '单源' ? feeds.get(selected)?.items || [] : stories();
-    const plan = layout(items, {mode:view === '收藏' ? 'saved' : 'timeline', query:$('#query')?.value});
-    const heading = view === '单源' ? sourceName(selected) : view;
+    const query = $('#query')?.value.trim();
+    if (view === '搜索' && !query) {
+      main.replaceChildren();
+      return;
+    }
+    const plan = layout(items, {mode:view === '收藏' ? 'saved' : 'timeline', query});
+    const heading = view === '订阅' ? sourceName(selected) : view;
     main.innerHTML = (view === '搜索' ? '' : `<h1>${esc(heading)}</h1>`) + warning + list(plan);
   }
 }
@@ -172,38 +196,47 @@ function render() {
 let generation = 0;
 async function openIssue(value) {
   const id = ++generation;
-  if (selected === daily && !feeds.get(daily)?.items?.some(a => a.date === value)) {
+  if (selected === daily && value !== 'other' && value !== past?.date && !feeds.get(daily)?.items?.some(a => a.date === value)) {
     try {
       const res = await fetch(new URL(`data/${value}.json`, base));
       if (!res.ok) throw Error();
       const items = edition(await res.json(), base);
       if (id !== generation) return;
       past = { date:value, ...normalize({ title:'AI Daily', items }, daily) };
-    } catch { toast('该期暂时无法打开'); render(); return; }
+    } catch {
+      if (id !== generation) return;
+      toast('该期暂时无法打开');
+      value = '';
+    }
   }
   date = value;
-  history.replaceState(null, '', selected === daily ? '?date=' + date : location.pathname);
+  history.replaceState({view, selected, date}, '', selected === daily && date ? '?date=' + date : location.pathname);
   render();
   scrollTo(0,0);
 }
-function go(tab, source) {
+function go(tab, source, restore = false) {
   generation++;
-  if (source) {
-    selected = source.url;
-    tab = feeds.get(selected)?.items?.some(a => a.date) ? '期刊' : '单源';
-  }
-  if (tab === '期刊') date = '';
-  view = tab;
-  history.replaceState(null, '', location.pathname);
+  view = source ? '订阅' : tab;
+  selected = source?.url;
+  date = restore ? history.state?.date || '' : '';
+  if (!restore) history.pushState({view, selected, date}, '', location.pathname);
   $('#query')?.remove();
   if (tab === '搜索') {
     main.insertAdjacentHTML('beforebegin','<input type="search" id="query" placeholder="搜索已加载的文章" aria-label="搜索文章">');
     $('#query').oninput = render;
     $('#query').focus();
   }
-  render();
-  scrollTo(0,0);
+  if (selected === daily && date) openIssue(date);
+  else render();
+  if (selected === daily && !archive.length) loadArchive();
+  if (!restore) scrollTo(0,0);
 }
+window.onpopstate = () => {
+  if (panel.open) panel.close();
+  const {view:tab, selected:url} = history.state || {};
+  const source = url === daily ? {url} : sources.find(s => s.url === url);
+  go(tab && tab !== '订阅' ? tab : '首页', source, true);
+};
 function dialog(html, type = '') {
   document.body.append($('#toast'));
   panel.className = type;
@@ -262,32 +295,35 @@ async function update(s) {
     feeds.set(s.url, s.local ? s.local : await readFeed(s.url));
   } catch (e) { feeds.set(s.url, { ...feeds.get(s.url), error:errorMessage(e) }); }
 }
+function redraw() {
+  if (panel.open && panel.className === 'detail') panel.addEventListener('close', render, {once:true});
+  else render();
+}
+async function loadArchive() {
+  try {
+    const res = await fetch(new URL('data/manifest.json',base), {cache:'no-cache'});
+    archive = (await res.json()).filter(e => e.total && /^\d{4}-\d\d-\d\d$/.test(e.date)).map(e => e.date);
+  } catch { return; }
+  if (selected === daily) redraw();
+}
 async function refresh(initial = false) {
   const b = $('[data-action="refresh"]');
   b.disabled = true;
-  const loadArchive = async () => {
-    const res = await fetch(new URL('data/manifest.json',base), {cache:'no-cache'});
-    archive = (await res.json()).filter(e => e.total && /^\d{4}-\d\d-\d\d$/.test(e.date)).map(e => e.date);
-  };
   const id = generation;
-  const otherFeeds = sources.filter(s => s.url !== daily).map(update);
+  const requests = sources.filter(s => s.url !== daily).map(update);
   const first = sources.find(s => s.url === daily);
-  if (first) {
-    await Promise.all([loadArchive().catch(() => {}), update(first)]);
-    if (initial && id === generation && panel.className !== 'detail' && feeds.get(daily)?.items) {
-      if (archive.includes(date)) await openIssue(date);
-      else { date = ''; render(); }
-    }
+  if (first || selected === daily) {
+    await update(first || {url:daily});
+    if (selected === daily && id === generation) {
+      if (date) await openIssue(date);
+      else redraw();
+      requests.push(loadArchive());
+    } else if (initial && view === '首页' && requests.length) redraw();
   }
-  await Promise.all(otherFeeds);
+  await Promise.all(requests);
   b.disabled = false;
   if (!initial) toast(sources.some(s => feeds.get(s.url)?.error) ? '部分订阅未更新' : '订阅已刷新');
-  if (panel.open && panel.className === 'detail') {
-    panel.addEventListener('close', render, { once:true });
-    return;
-  }
-  if (initial && id === generation && !sources.some(s => feeds.get(s.url)?.items?.some(a => a.date))) view = sources.length ? '动态' : '书架';
-  if (!initial || otherFeeds.length || !feeds.get(daily)?.items) render();
+  redraw();
 }
 function storeSources(next) {
   if (!save('sources', next)) return;
@@ -426,7 +462,8 @@ document.addEventListener('keydown', e => {
     if (e.key === 'ArrowRight' && current < rows.length-1) openStory(current+1);
   } else if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
     e.preventDefault(); go('搜索');
-  } else if (e.key === 'Escape' && view === '搜索') go('期刊');
+  } else if (e.key === 'Escape' && view === '搜索') go('首页');
 });
+history.replaceState({view, selected, date}, '', location.href);
 navigation();
 refresh(true);

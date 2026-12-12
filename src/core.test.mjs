@@ -2,7 +2,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
-import { normalize, layout, article, parseSubscription, exportOPML, edition } from './core.mjs';
+import { normalize, layout, latest, article, parseSubscription, exportOPML, edition } from './core.mjs';
 
 const date = '2026-01-01';
 const { items } = normalize({ title: 'Weekly', items: [
@@ -134,4 +134,23 @@ test('daily editions pass through only the corresponding article image', () => {
   const articles = [{title:'A',image:'https://news.example/a.jpg'}, {title:'B'}, {title:'C',image:'data:image/jpeg,foo'}];
   const items = edition({date,articles},source);
   assert.deepEqual(items.map(a => a.image), [articles[0].image,undefined,undefined]);
+});
+
+test('home shows one publication per source independently of the issue being read', () => {
+  const older = {...items[0], id:'old', date:'2025-12-20'};
+  const all = [older, ...items];
+  assert.equal(layout(all, {mode:'edition', date:older.date}).sections[0].items[0], older);
+  const page = latest(all);
+  assert.equal(page.date, date);
+  assert.equal(page.leadId, items[0].id);
+  assert.deepEqual(page.sections.flatMap(s => s.items), items.slice(0,2));
+  assert.equal(page.issues, undefined);
+});
+
+test('home selects only the newest undivided entry, using source order for ties', () => {
+  const entries = items.map(item => ({...item, date:''}));
+  assert.deepEqual(latest(entries).sections[0].items, [entries[2]]);
+  assert.equal(layout(entries).sections.flatMap(s => s.items).length, 3);
+  assert.equal(latest(entries.map(a => ({...a, time:0}))).leadId, entries[0].id);
+  assert.deepEqual(latest([]).sections, []);
 });

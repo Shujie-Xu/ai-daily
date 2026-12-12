@@ -86,10 +86,20 @@ export function article(item) {
   return { title:item.title, blocks };
 }
 
+// A single subscription contributes one publication to the home page.
+export function latest(items) {
+  if (items.some(item => item.date)) {
+    const { date, leadId, sections } = layout(items, {mode:'edition'});
+    return {date, leadId, sections};
+  }
+  const first = items.reduce((a, b) => !a || b.time > a.time ? b : a, null);
+  return { date:'', leadId:first?.id || '', sections:first ? [{key:'', items:[first]}] : [] };
+}
+
 export function layout(items, { mode = 'timeline', date, query = '' } = {}) {
   const issues = [...new Set(items.map(a => a.date).filter(Boolean))].sort().reverse();
   const edition = mode === 'edition';
-  const active = edition ? date || issues[0] : undefined;
+  const active = edition ? (issues.includes(date) ? date : issues[0]) : undefined;
   const q = query.trim().toLowerCase();
   const visible = items.filter(a => (!edition || (active && a.date === active)) &&
     (!q || [a.title,a.body,a.category,a.publisher,a.summary].join(' ').toLowerCase().includes(q)));

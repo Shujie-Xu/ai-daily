@@ -6,9 +6,9 @@
 
 ## 阅读与订阅
 
-RSS 每期一条，带全文、原文链接和固定期次地址。JSON Feed 每篇一条。两者保留最近 14 期，更早的日报可以在 Folio 的期次菜单中按需打开。
+RSS 每期一条，带全文、原文链接和固定期次地址。JSON Feed 每篇一条。两者保留最近 14 期，在 Folio 首页点刊名，或从书架进入 AI Daily，即可按日期打开更早的日报。
 
-Folio 支持 RSS、Atom、JSON Feed 及本地文件。期刊保留作者编排，动态按发布时间倒序排列。搜索覆盖已加载的文章。订阅、收藏和偏好保存在本机浏览器，可在书架导出 OPML 迁移订阅地址。网页直接请求源站，需要 HTTPS 和跨域许可。不能直连时可以导入文件快照。
+Folio 支持 RSS、Atom、JSON Feed 及本地文件。首页按书架顺序展示各期刊最新一期和普通订阅最新一篇。进入订阅后，期刊可以翻期，普通订阅显示源内全部已加载的文章，按发布时间倒序排列。搜索覆盖已加载的文章。订阅、收藏和偏好保存在本机浏览器，可在书架导出 OPML 迁移订阅地址。网页直接请求源站，需要 HTTPS 和跨域许可。不能直连时可以导入文件快照。
 
 报道配图只取自当前订阅条目。支持 JSON Feed 的 `image` 与图片附件、RSS 和 Atom 的图片附件、Media RSS 原图与缩略图，以及 HTML 正文内的图片。正文保留图片和段落的先后顺序。没有图片或加载失败时直接排文字，不复用频道标志，也不请求原文页面补图。
 
@@ -32,7 +32,7 @@ Folio 支持 RSS、Atom、JSON Feed 及本地文件。期刊保留作者编排�
 
 同一源内，`date` 标识期次，连续同名的 `section` 组成板块，数组顺序决定阅读顺序。每期第一篇为头条。可选的 `headline` 与 `subhead` 只影响头版展示，详情页始终使用原始 `title`。`category` 是文章分类，`context` 是文末背景。图片和音视频使用标准 `image` 和 `attachments` 字段。
 
-未写 `version` 时按第 1 版读取。遇到未知版本、缺少期次或日期无效时，文章仍进入动态。RSS 和 Atom 使用同一套动态与正文编排。
+未写 `version` 时按第 1 版读取。遇到未知版本、缺少期次或日期无效时，文章仍可在该订阅的「未分期文章」或普通文章列表中找到。RSS 和 Atom 使用同一套动态与正文编排。
 
 ## 共享渲染内核
 
@@ -51,6 +51,7 @@ if (feed.format !== 'opml') {
 
 - `parseSubscription(text, sourceId, responseUrl)` 接受原始文本。用稳定的来源标识生成文章 ID，用重定向后的 URL 解析相对链接。第三个参数默认是来源标识。RSS、Atom 和 JSON Feed 返回 `{ format, title, items }`，OPML 返回去重的 `{ format: 'opml', sources }`。用 `exportOPML(sources)` 导出订阅地址。
 - `normalize(feed, sourceId)` 接受已解码的 JSON Feed 对象。日报发布脚本和往期阅读使用 `edition(archive, baseUrl)` 将旧归档转换为同一格式的条目。
+- `latest(items)` 取单个订阅的最新一期或最新一篇，返回不带历史目录的首页内容。
 - `layout(items, { mode, date, query })` 输出 `issues`、`date`、`leadId` 和有序的 `sections`。单源期刊使用 `edition`，混合动态使用 `timeline`，收藏顺序使用 `saved`。
 - `article(item)` 输出标题和有序内容块，类型包括 `paragraph`、`context`、`source`、`image`、`audio` 和 `video`。
 

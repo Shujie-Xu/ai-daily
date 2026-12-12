@@ -5,7 +5,7 @@ const main = $('main'), panel = $('#panel');
 const base = new URL('../', location.href);
 const daily = new URL('feed.json', base).href;
 const icons = {
-  首页:'M3 5.8Q3 3 5.8 3h12.4Q21 3 21 5.8v12.4q0 2.8-2.8 2.8H5.8Q3 21 3 18.2Z',
+  首页:'M3 5.8Q3 3 5.8 3h12.4Q21 3 21 5.8v12.4q0 2.8-2.8 2.8H5.8Q3 21 3 18.2Z M3 9h18M10 9v12',
   书架:'M6 3h12M4 6.5h16M2 12q0-2 2-2h16q2 0 2 2v7q0 2-2 2H4q-2 0-2-2Z',
   收藏:'M5.2 6q0-3 3-3h7.6q3 0 3 3v13.9q0 1.7-1.5.8l-4.4-2.9q-.9-.6-1.8 0l-4.4 2.9q-1.5.9-1.5-.8Z',
   search:'M17.6 10.4a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 1 1 14.4 0Zm-2.1 5.1L21 21',
@@ -20,11 +20,15 @@ const icons = {
   list:'M3.5 5.5h17m-17 6.5h17m-17 6.5h17',
   expand:'M3.5 4.5h17m-17 4H14m-10.5 7h17m-17 4H14',
   export:'M12 15V2.8M7.8 7 12 2.8 16.2 7M7 10H6q-2 0-2 2v7q0 2 2 2h12q2 0 2-2v-7q0-2-2-2h-1',
-  file:'M6 3h7.5L19 8.5V19q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM13 3v5.5h6M8 13h7m-7 4h5',
 };
-const icon = name => `<svg aria-hidden="true" class="i-${name}" viewBox="0 0 24 24"><path d="${icons[name]}"/>${name === '首页' ? '<path class="print" d="M7 7.5h10M7 12h4v4.5H7ZM14.5 12H17m-2.5 4.5H17"/>' : ''}</svg>`;
+const icon = name => `<svg aria-hidden="true" class="i-${name}" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const headline = title => esc(title).replace(/[a-z0-9.]+(?:-[a-z0-9.]+)+/gi, '<span>$&</span>');
+function coverTitle(title) {
+  const parts = title.match(/^(.+\p{Script=Han})\s*([A-Za-z][A-Za-z0-9.+-]*(?: [A-Za-z0-9.+-]+){0,3})$/u);
+  return parts && parts[2].length >= 5 && parts[2].length <= 18 && parts[1].length <= 20
+    ? `${headline(parts[1])}<em>${esc(parts[2])}</em>` : headline(title);
+}
 const button = (action, title, symbol, extra = '') =>
   `<button data-action="${action}" title="${title}" aria-label="${title}" ${extra}>${icon(symbol)}</button>`;
 const get = (key, fallback) => JSON.parse(localStorage.getItem('folio.' + key) || 'null') ?? fallback;
@@ -48,6 +52,7 @@ if (selected) {
 }
 const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
 const day = time => format(time, {month:'long',day:'numeric'}) + '  ' + format(time, {weekday:'short'});
+const stampOf = item => item?.date ? day(item.date+'T12:00:00') : item?.time ? day(item.time) : '';
 const sourceName = source => sources.find(s => s.url === source)?.name || feeds.get(source)?.title;
 const stories = () => sources.flatMap(s => feeds.get(s.url)?.items || []);
 const isSaved = item => saved.some(a => a.id === item.id);
@@ -82,40 +87,49 @@ function navigation() {
   for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.tab === active);
   $('[data-action="compact"]').innerHTML = compact ? icon('expand') + '显示摘要' : icon('list') + '仅看标题';
 }
-function list(plan, grouped = false) {
+function list(plan, grouped = false, mast = '') {
   if (!plan.sections.length) return view === '收藏'
     ? `<div class="empty">${icon('收藏')}<h2>暂无收藏</h2><p>轻点文章旁的书签，稍后在这里阅读。</p></div>`
-    : '<p class="empty">暂无内容</p>';
-  let html = '';
+    : mast + '<p class="empty">暂无内容</p>';
+
+  let lead = '', body = '';
   for (const {key,items} of plan.sections) {
-    const label = grouped ? key : key ? format(key+'T12:00:00') : '无日期';
-    const lead = !compact && items[0].id === plan.leadId;
-    const style = compact ? 'headlines' : grouped ? 'edition' : 'stream';
-    const articles = items.map((item, j) => story(item, rows.push(item)-1, grouped, lead && j === 0, label));
-    html += `<section class="${style}">`;
-    if (!lead && label) html += `<h2>${esc(label)}</h2>`;
-    if (lead && articles.length > 1) {
-      html += `<div class="front">${articles.shift()}<div class="side">${articles.splice(0,3).join('')}</div></div>`;
+    const label = grouped ? key : key ? format(key+'T12:00:00', {year:'numeric',month:'long',day:'numeric'}) : '无日期';
+    let articles = '';
+    for (const item of items) {
+      const first = mast && !compact && !lead && (!grouped || item.id === plan.leadId);
+      const card = story(item, rows.push(item)-1, grouped, first);
+      if (first) lead = card;
+      else articles += card;
     }
-    html += articles.join('') + '</section>';
+    if (!articles) continue;
+    body += `<section>${label ? `<h2>${esc(label)}</h2>` : ''}${articles}</section>`;
   }
-  return html;
+  const style = compact ? 'headlines' : grouped ? 'edition' : 'stream';
+  const contents = body ? `<div class="contents ${style}">${body}</div>` : '';
+  if (!mast) return contents;
+  return `<div class="publication${lead && body ? ' spread' : ''}">
+    <div class="cover">${mast}${lead}</div>${contents}
+  </div>`;
 }
-function story(a, i, grouped, lead, label) {
+function story(a, i, grouped, lead) {
   const domain = http(a.url) ? new URL(a.url).hostname.replace(/^www\./,'') : '';
-  const meta = grouped ? [domain, a.category] : [sourceName(a.source) || a.publisher, a.category];
+  let meta = [sourceName(a.source) || a.publisher, a.category];
+  if (grouped) meta = [a.category,domain];
+  else if (view === '订阅') {
+    const time = a.time && new Date(a.time);
+    meta = [a.category, time && (lead ? format(time) : time.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))];
+  }
   const image = !compact && http(a.image ?? a.media.find(m => m.type === 'image')?.url);
-  const feature = lead || (image && i === 0 && view === '订阅');
   const title = lead && a.headline || a.title;
-  const summary = brief(a);
-  return `<article class="${feature ? 'lead' : ''}">
+  const summary = !compact && (lead ? !a.subhead : !grouped) ? brief(a) : '';
+  return `<article class="${lead ? 'lead' : ''}">
     <button class="story" data-open="${i}">
-      ${image ? `<img src="${esc(image)}" loading="${feature ? 'eager' : 'lazy'}" decoding="async" alt="">` : ''}
+      ${image ? `<img src="${esc(image)}" loading="${lead ? 'eager' : 'lazy'}" decoding="async" alt="">` : ''}
       <span class="copy">
-        ${lead && label ? `<span class="kicker">${esc(label)}</span>` : ''}
-        <strong>${headline(title)}</strong>
+        <strong>${lead ? coverTitle(title) : headline(title)}</strong>
         ${lead && a.subhead ? `<span class="subhead">${esc(a.subhead)}</span>` : ''}
-        ${!compact && summary && summary !== title && summary !== a.subhead ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
+        ${summary && summary !== title ? `<span class="dek">${esc(summary.slice(0,300))}</span>` : ''}
         <span class="meta">${meta.filter(Boolean).map(esc).join('<s>·</s>')}</span>
       </span>
     </button>
@@ -131,11 +145,10 @@ function home() {
     const plan = latest(feeds.get(s.url)?.items || []);
     if (!plan.sections.length) return '';
     const first = plan.sections[0].items[0];
-    const stamp = plan.date ? day(plan.date + 'T12:00:00') : first.time ? day(first.time) : '';
-    return `<div class="publication">
-      <div class="mast"><h1><button data-source="${i}">${esc(s.name)}${icon('next')}</button></h1>
-      <small>${esc(stamp)}</small></div>${list(plan,true)}
-    </div>`;
+    const stamp = stampOf(first);
+    return list(plan, true, `<div class="mast">
+      <h1><button data-source="${i}">${esc(s.name)}${icon('next')}</button></h1>
+      <small>${esc(stamp)}</small></div>`);
   }).join('');
 }
 
@@ -154,11 +167,13 @@ function render() {
       ${button('export','导出 OPML','export')}</div>
       <div class="shelf">${sources.map((s,i) => {
         const feed = feeds.get(s.url);
-        const type = feed?.items?.some(a => a.date) ? '期刊' : (feed?.items?.length || 0) + ' 篇';
+        const first = latest(feed?.items || []).sections[0]?.items[0];
+        const stamp = stampOf(first);
         return `<div class="source">
           <button data-source="${i}">
-            <span class="badge">${icon(s.local ? 'file' : 'rss')}</span>
-            <span><strong>${esc(s.name)}</strong><small>${esc(s.local ? '本地文件' : new URL(s.url).host)} · ${type}</small></span>
+            <span><strong>${esc(s.name)}</strong>
+              <small>${esc(first?.title || (s.local ? '本地文件' : new URL(s.url).host))}</small></span>
+            <small>${esc(stamp)}</small>
           </button>
           ${button('edit','管理订阅','more', `data-edit="${i}"`)}
           ${feed?.error ? `<p class="warn">${esc(feed.error)}</p>` : ''}
@@ -175,7 +190,7 @@ function render() {
     const issue = layout(archived ? past.items : items, {mode:'edition', date});
     const dates = selected === daily && archive.length ? archive : issue.issues;
     const index = ungrouped ? -1 : dates.indexOf(issue.date);
-    main.innerHTML = `<div class="mast">
+    const mast = `<div class="mast">
       <h1>${esc(sourceName(selected))}</h1>
       <div class="issuebar">
         ${button('prev','上一期','prev',index < 0 || index === dates.length-1 ? 'disabled' : '')}
@@ -188,7 +203,8 @@ function render() {
         ${button('next','下一期','next',index <= 0 ? 'disabled' : '')}
         ${selected === daily ? button('rss','订阅 AI Daily','rss') : ''}
       </div>
-    </div>` + warning + (ungrouped ? list(layout(extra)) : list(issue,true));
+    </div>`;
+    main.innerHTML = warning + (ungrouped ? list(layout(extra),false,mast) : list(issue,true,mast));
     $('select').onchange = e => openIssue(e.target.value);
   } else {
     const query = $('#query')?.value.trim();
@@ -197,8 +213,9 @@ function render() {
       return;
     }
     const plan = layout(items, {mode:view === '收藏' ? 'saved' : 'timeline', query});
-    const heading = view === '订阅' ? sourceName(selected) : view;
-    main.innerHTML = (view === '搜索' ? '' : `<h1>${esc(heading)}</h1>`) + warning + list(plan);
+    main.innerHTML = warning + (view === '订阅'
+      ? list(plan, false, `<div class="mast"><h1>${esc(sourceName(selected))}</h1></div>`)
+      : (view === '搜索' ? '' : '<h1>收藏</h1>') + list(plan));
   }
 }
 
@@ -454,11 +471,16 @@ document.addEventListener('click', e => {
     case 'forward': openStory(current+1); break;
     case 'bookmark': {
       const a = rows[index];
-      const next = isSaved(a) ? saved.filter(x => x.id !== a.id) : [a,...saved];
+      const on = !isSaved(a);
+      const next = on ? [a,...saved] : saved.filter(x => x.id !== a.id);
       if (!save('saved',next)) return;
       saved = next;
       if (view === '收藏' && !panel.open) render();
-      else document.querySelectorAll(`[data-index="${index}"]`).forEach(el => el.outerHTML = bookmark(a,index));
+      else document.querySelectorAll(`[data-index="${index}"]`).forEach(el => {
+        el.title = on ? '取消收藏' : '收藏';
+        el.setAttribute('aria-label',el.title);
+        el.setAttribute('aria-pressed',on);
+      });
       break;
     }
   }

@@ -1,9 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="sun" x2="0" y2="1">
-      <stop stop-color="#ff813d"/>
-      <stop offset="1" stop-color="#ed3019"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#sun)" d="M2.07 34a30 30 0 1 1 59.86 0C50 33 40 36 32 41 24 36 14 33 2.07 34ZM3.09 40C15 40 24 43 32 48c8-5 17-8 28.91-8a30 30 0 0 1-57.82 0Z"/>
+  <style>@media (prefers-color-scheme: dark) { .pages { fill: #fffcf6 } }</style>
+  <path class="pages" fill="#1b1a19" d="M3 8c13 0 20 5 26 11v40C22 53 14 50 3 50Zm32 14c7-6 15-8 26-8v40c-12 0-19 2-26 5Z"/>
+  <path fill="#ee4c2b" d="M35 10Q43 3 55 1v9q-12 1-20 7Z"/>
 </svg>

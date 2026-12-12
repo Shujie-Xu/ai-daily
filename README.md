@@ -2,13 +2,13 @@
 
 每日 AI 新闻摘要 — 自动抓取、渲染、推送至 GitHub Pages。
 
-[打开日见 Daymark](https://shujie-xu.github.io/ai-daily/reader/) · [日报首页](https://shujie-xu.github.io/ai-daily/) · [RSS 全文](https://shujie-xu.github.io/ai-daily/feed.xml) · [JSON Feed](https://shujie-xu.github.io/ai-daily/feed.json)
+[打开页间 Verso](https://shujie-xu.github.io/ai-daily/reader/) · [日报首页](https://shujie-xu.github.io/ai-daily/) · [RSS 全文](https://shujie-xu.github.io/ai-daily/feed.xml) · [JSON Feed](https://shujie-xu.github.io/ai-daily/feed.json)
 
 ## 阅读与订阅
 
-RSS 每期一条，带全文、原文链接和固定期次地址。JSON Feed 每篇一条。两者保留最近 14 期，在日见首页点刊名，或从书架进入 AI Daily，即可按日期打开更早的日报。
+RSS 每期一条，带全文、原文链接和固定期次地址。JSON Feed 每篇一条。两者保留最近 14 期，在页间首页点刊名，或从书架进入 AI Daily，即可按日期打开更早的日报。
 
-日见支持 RSS、Atom、JSON Feed 及本地文件。首页按书架顺序展示各期刊最新一期和普通订阅最新一篇。进入订阅后，期刊可以翻期，普通订阅显示源内全部已加载的文章，按发布时间倒序排列。搜索覆盖已加载的文章。订阅、收藏和偏好保存在本机浏览器，可在书架导出 OPML 迁移订阅地址。网页直接请求源站，需要 HTTPS 和跨域许可。不能直连时可以导入文件快照。
+页间支持 RSS、Atom、JSON Feed 及本地文件。首页按书架顺序展示各期刊最新一期和普通订阅最新一篇。进入订阅后，期刊可以翻期，普通订阅显示源内全部已加载的文章，按发布时间倒序排列。搜索覆盖已加载的文章。订阅、收藏和偏好保存在本机浏览器，可在书架导出 OPML 迁移订阅地址。网页直接请求源站，需要 HTTPS 和跨域许可。不能直连时可以导入文件快照。
 
 报道配图只取自当前订阅条目。支持 JSON Feed 的 `image` 与图片附件、RSS 和 Atom 的图片附件、Media RSS 原图与缩略图，以及 HTML 正文内的图片。正文保留图片和段落的先后顺序。没有图片或加载失败时直接排文字，不复用频道标志，也不请求原文页面补图。
 
@@ -70,7 +70,7 @@ src/render/                  ← HTML、RSS 和 JSON Feed 生成
 src/core.mjs                 ← 跨平台内核入口与内容编排
 src/formats.mjs              ← RSS、Atom、JSON Feed 与 OPML 的解析
 src/edition.mjs              ← 日报归档到期刊条目的转换
-src/reader/                  ← 日见网页客户端
+src/reader/                  ← 页间网页客户端
 state/                       ← 跨次去重状态（seen-urls.json, seen-events.json）
 tmp/                         ← 中间产物（不提交）
 docs/                        ← 静态站点输出（gh-pages 分支，不在 main）

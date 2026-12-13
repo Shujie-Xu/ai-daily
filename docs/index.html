@@ -397,6 +397,9 @@ footer{
   .m-foot{padding:12px 20px 16px}
 }
 </style>
+<link rel="alternate" type="application/rss+xml" title="AI Daily" href="feed.xml">
+<link rel="alternate" type="application/feed+json" title="AI Daily" href="feed.json">
+<style>.hdr a{font-size:13px;color:var(--t1);text-decoration:none;margin-right:18px}.hdr a:first-of-type{margin-left:auto}.hdr a:hover{text-decoration:underline}</style>
 </head>
 <body>
 
@@ -406,7 +409,7 @@ footer{
       <div class="logo-dot"></div>
       <span class="logo-txt">AI Daily</span>
     </div>
-    <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="切换主题" aria-label="切换主题">
+    <a href="reader/">阅读器</a><a href="feed.xml">RSS</a><button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="切换主题" aria-label="切换主题">
       <div class="theme-knob" id="themeKnob">
         <!-- sun (light mode) -->
         <svg id="iconSun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.22" y1="4.22" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.78" y2="19.78"/><line x1="4.22" y1="19.78" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.78" y2="4.22"/></svg>

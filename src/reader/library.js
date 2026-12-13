@@ -1,11 +1,17 @@
 import { parseSubscription, exportOPML } from '../core.mjs';
+import { channels } from '../channels.mjs';
 
 export const brand = document.querySelector('meta[name=application-name]').content;
-export const daily = new URL('../feed.json', location.href).href;
+export const daily = document.querySelector('link[type="application/feed+json"]').href;
+export const synced = document.documentElement.hasAttribute('data-sync');
+export const publications = channels.map(({name,url,key})=>({
+  name, url:synced ? new URL('../'+key+'.json',location.href).href : url,
+}));
+export const archive = {url:daily,name:'AI Daily · 存档'};
 export const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
 export const stamp = a => a?.date ? a.date+'T12:00:00' : a?.time;
 export const photo = a => http(a.image ?? a.media?.find(m => m.type === 'image')?.url);
-export const summary = a => a.summary.replace(/\*\*/g,'');
+export const summary = a => a.date ? a.summary.replace(/\*\*/g,'') : a.summary;
 export const get = (key, fallback) => JSON.parse(localStorage.getItem('folio.' + key) || 'null') ?? fallback;
 export function save(key, value) {
   try {
@@ -23,6 +29,16 @@ export function http(value) {
     if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url.href;
   } catch {}
   return '';
+}
+
+export function originalImage(img) {
+  if (!synced) return false;
+  const src = new URL(img.src);
+  if (src.origin!==location.origin || src.pathname!=='/image') return false;
+  const original = http(src.searchParams.get('url'));
+  if (!original || new URL(original).origin===location.origin) return false;
+  img.src = original;
+  return true;
 }
 
 export function language(text) {
@@ -51,7 +67,17 @@ export async function readFeed(source, file) {
   if (file) return parseSubscription(await file.text(), source);
   const response = await fetch(source, {credentials:'omit', cache:'no-cache', signal:AbortSignal.timeout(15000)});
   if (!response.ok) throw Error(`订阅请求失败（HTTP ${response.status}）`);
-  const feed = parseSubscription(await response.text(), source, response.url);
+  const text = await response.text();
+  const feed = parseSubscription(text, source, response.url);
+  if (synced && publications.some(p=>p.url===source)) {
+    const stamp = Date.parse(response.headers.get('Last-Modified'));
+    if (stamp) feed.synced = stamp;
+    const cache = url => new URL('/image?url='+encodeURIComponent(url),location.href).href;
+    for (const item of feed.items) {
+      if (item.image) item.image = cache(item.image);
+      for (const m of item.media) if (m.type==='image') m.url = cache(m.url);
+    }
+  }
   if (feed.format === 'opml') throw Error('请用文件导入 OPML 订阅列表');
   return feed;
 }

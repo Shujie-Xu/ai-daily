@@ -1,8 +1,9 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import { syncInterval } from '../channels.mjs';
   import { latest, layout, normalize, edition } from '../core.mjs';
-  import { brand, daily, get, save, stamp, format, readFeed, errorMessage, exportList, photo } from './library.js';
+  import { brand, daily, publications, archive as dailyArchive, synced, get, save, stamp, format, readFeed, errorMessage, exportList, photo, originalImage } from './library.js';
   import Icon from './Icon.svelte';
   import Reader from './Reader.svelte';
   import Manage from './Manage.svelte';
@@ -10,7 +11,9 @@
 
   const tabs = ['首页','书架','收藏'];
   const feeds = new SvelteMap();
-  let sources = $state.raw(get('sources', [{url:daily, name:'AI Daily'}]));
+  const stored = get('sources', null);
+  const defaults = !stored || (stored.length===1 && stored[0].url===daily && stored[0].name==='AI Daily');
+  let sources = $state.raw(defaults ? [...publications, dailyArchive] : stored);
   let saved = $state.raw(get('saved', []));
   let dark = $state(get('dark', matchMedia('(prefers-color-scheme:dark)').matches));
   let compact = $state(get('compact', false));
@@ -28,7 +31,7 @@
   let shelf = $derived(sources.map(s => {
     const feed = feeds.get(s.url);
     const plan = latest(feed?.items || []);
-    return {...s, plan, first:plan.sections[0]?.items[0], error:feed?.error};
+    return {...s, plan, first:plan.sections[0]?.items[0], error:feed?.error, synced:feed?.synced};
   }));
   let results = $derived(tab === '搜索' && query.trim()
     ? layout(sources.flatMap(s => feeds.get(s.url)?.items || []), {query:query.trim()}) : null);
@@ -105,17 +108,21 @@
     if (route.url === daily) await loadIssue();
     if (route.date === date) scrollTo(0,0);
   }
-  async function refresh(initial=false) {
+  let lastRefresh = 0;
+  async function refresh(mode='manual') {
+    lastRefresh = Date.now();
     loading = true;
-    const list = route.url === daily && !sources.some(s=>s.url===daily) ? [...sources,{url:daily}] : sources;
+    let list = sources;
+    if (mode==='auto') list = sources.filter(s=>publications.some(p=>p.url===s.url));
+    else if (route.url===daily && !sources.some(s=>s.url===daily)) list = [...sources,dailyArchive];
     await Promise.all(list.map(async s => {
       try { feeds.set(s.url,s.local || await readFeed(s.url)); }
       catch (e) { feeds.set(s.url,{...feeds.get(s.url),error:errorMessage(e)}); }
     }));
-    if (route.url === daily) await loadIssue();
+    if (route.url === daily && mode!=='auto') await loadIssue();
     loading = false;
-    if (initial) restore();
-    else toast(shelf.some(s=>s.error) ? '部分订阅未更新' : '已更新订阅');
+    if (mode==='initial') restore();
+    if (mode==='manual') toast(shelf.some(s=>s.error) ? '部分订阅未更新' : '已更新订阅');
   }
   function store(next) {
     if (!save('sources',next)) return;
@@ -148,7 +155,18 @@
   }
   onMount(()=>{
     if (!history.state?.reading) history.replaceState(route,'');
-    refresh(true);
+    refresh('initial');
+    if (!synced) return;
+    function check() {
+      const afterSync = Math.floor((Date.now()-45000)/syncInterval)*syncInterval + 45000;
+      if (!document.hidden && !loading && lastRefresh<afterSync) refresh('auto');
+    }
+    const interval = setInterval(check, 30000);
+    document.addEventListener('visibilitychange',check);
+    return ()=>{
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange',check);
+    };
   });
 </script>
 
@@ -192,7 +210,7 @@
   {#key route.tab + (route.url||'')}
     <div class="page">
       {#if tab==='首页'}
-        {#each shelf.filter(s=>s.first) as s (s.url)}
+        {#each shelf.filter(s=>s.first && s.url!==daily) as s (s.url)}
           {@render pub(s.plan,s)}
         {:else}
           {#if loading}<p class="empty">正在加载订阅…</p>
@@ -207,12 +225,13 @@
             {@const image=s.first && photo(s.first)}
             <div class="source">
               <button class="source-link" onclick={()=>go('订阅',s.url)}>
-                {#if image}<img alt="" src={image} onerror={e=>e.target.hidden=true}/>{/if}
-                <span><strong>{s.name}</strong><small>{s.first?.title || (s.local?'本地文件':new URL(s.url).host)}</small></span>
+                {#if image}<img alt="" src={image} onerror={e=>{if (!originalImage(e.target)) e.target.hidden=true}}/>{/if}
+                <span><strong>{s.name}</strong><small>{#if s.synced}{new Date(s.synced).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} 同步 · {/if}{s.first?.title || (s.local?'本地文件':new URL(s.url).host)}</small></span>
                 {#if stamp(s.first)}<small>{format(stamp(s.first),{month:'long',day:'numeric'})}</small>{/if}
               </button>
               <button aria-label="管理订阅" onclick={()=>manage={kind:'管理订阅',i}}><Icon name="more"/></button>
-              {#if s.error}<p class="warn">{s.error}</p>{/if}
+              {#if s.error}<p class="warn">{s.error}</p>
+              {:else if s.synced && Date.now()-s.synced>2*syncInterval+60000}<p class="warn">同步延迟 · {new Date(s.synced).toLocaleString('zh-CN')}</p>{/if}
             </div>
           {/each}
         </div>

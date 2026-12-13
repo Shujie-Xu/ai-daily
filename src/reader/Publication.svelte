@@ -1,6 +1,6 @@
 <script>
   import { SvelteSet } from 'svelte/reactivity';
-  import { daily, host, stamp, format, language, headline, photo, summary } from './library.js';
+  import { daily, host, stamp, format, language, headline, photo, summary, originalImage } from './library.js';
   import Icon from './Icon.svelte';
 
   let {plan,source,query,dates,enter,changeIssue,rss,open,marks,bookmark,compact} = $props();
@@ -31,7 +31,7 @@
   <article lang={language(title)} class:lead={cover} class:plain={!image || missing.has(image)}>
     <button class="story" onclick={()=>open(all,all.indexOf(a))}>
       {#if image && !missing.has(image)}
-        <span class="frame"><img src={image} loading={cover?'eager':'lazy'} alt="" decoding="async" onerror={()=>missing.add(image)}/></span>
+        <span class="frame"><img src={image} loading={cover?'eager':'lazy'} alt="" decoding="async" onerror={e=>{if (!originalImage(e.target)) missing.add(image)}}/></span>
       {/if}
       <span class="copy">
         {#if a.category}<span class="category">{a.category}</span>{/if}
@@ -72,7 +72,7 @@
           {#if source.url===daily}<button aria-label="订阅 AI Daily" onclick={rss}><Icon name="rss"/></button>{/if}
         </div>
       {:else if stamp(first)}
-        <small>{format(stamp(first),{month:'long',day:'numeric'})} {format(stamp(first),{weekday:'short'})}</small>
+        <small>{format(stamp(first),{month:'long',day:'numeric'})} {format(stamp(first),{weekday:'short'})}{#if !first.date} · {new Date(first.time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}{/if}</small>
       {/if}
       <button class="quick" onclick={()=>open(all,0,true)}><Icon name="quick"/>速览</button>
     </div>

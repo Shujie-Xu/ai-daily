@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { daily, http, errorMessage, readFeed } from './library.js';
+  import { daily, publications, archive, http, errorMessage, readFeed } from './library.js';
   import Icon from './Icon.svelte';
   let {kind,i,sources,store,feeds,close} = $props();
   const source = $derived(sources[i]);
@@ -65,7 +65,7 @@
       </form>
     {/if}
   {:else if kind==='订阅 AI Daily'}
-    <p>RSS · 每天一期，含全文</p><input readonly aria-label="RSS" value={new URL('feed.xml',daily).href} onclick={copy}/>
+    <p>RSS · 历史日报，含全文</p><input readonly aria-label="RSS" value={new URL('feed.xml',daily).href} onclick={copy}/>
     <p>JSON Feed · 每篇一条，含板块信息</p><input readonly aria-label="JSON Feed" value={daily} onclick={copy}/>
     <p class="note">{warning||'点按地址即可复制'}</p>
   {:else if imports.length}
@@ -81,7 +81,11 @@
     <label class="upload">导入 XML、JSON 或 OPML 文件<input type="file" disabled={busy} accept=".rss,.atom,.xml,.json,.opml" onchange={e=>{
       const file=e.target.files[0]; if(file) add(file,'local:'+file.name);e.target.value='';
     }}/></label>
-    {#if !sources.some(s=>s.url===daily)}<button onclick={()=>add(null,daily)}>重新订阅 AI Daily</button>{/if}
+    {#each [...publications,archive] as entry}
+      {#if !sources.some(s=>s.url===entry.url)}
+        <button disabled={busy} onclick={()=>store([...sources,entry])}><Icon name="add"/>{entry.name}</button>
+      {/if}
+    {/each}
     {#if warning}<p class="warn" role="alert">{warning}</p>{/if}
   {/if}
 </dialog>

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { snapshot } from './channels.mjs';
 import { extractArticle } from './fetch/parallel.js';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
@@ -180,4 +181,29 @@ test('the daily publisher accepts only an article’s own declared image', () =>
   for (const src of ['/arxiv-logo-fb.png', 'https://[', 'javascript:alert(1)', '']) {
     assert.equal(photo(src).image, undefined);
   }
+});
+
+test('synced articles keep original words, URLs and ordered inline pictures', () => {
+  const original = normalize({title:'新闻', items:[{
+    title:'模型 A & B', url:'https://example.org/one', date_published:date,
+    content_html:'<p>一 &amp; 二</p><img alt="&quot;图&quot;" src="/1.jpg"><p>三</p><img src="/2.jpg"><script>bad()</script><p>四</p>',
+  }]},source).items[0];
+  const feed = snapshot('新闻',[original]);
+  assert.ok(!feed.items[0].content_html.includes('bad()'));
+  const [copy] = parseSubscription(JSON.stringify(feed),source).items;
+  assert.deepEqual(article(copy),article(original));
+  assert.equal(copy.body,original.body);
+  assert.equal(copy.url,original.url);
+});
+
+test('sync updates a URL in place, keeps history bounded and refuses empty snapshots', () => {
+  const batch = Array.from({length:65},(_,i)=>({...items[0],url:'https://example.org/'+i,time:items[0].time+i}));
+  const first = snapshot('新闻',batch);
+  assert.equal(first.items.length,60);
+  assert.equal(first.items.at(-1).url,batch[5].url);
+  const second = snapshot('新闻',[{...batch.at(-1),body:'更新原文'}],first.items);
+  assert.equal(second.items.length,60);
+  assert.equal(second.items[0].content_html,'更新原文');
+  assert.equal(second.items[0].image,undefined);
+  assert.throws(()=>snapshot('新闻',[],first.items));
 });

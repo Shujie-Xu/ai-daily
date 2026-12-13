@@ -1,16 +1,26 @@
-# AI Daily
+# 页间 Verso
 
-每日 AI 新闻摘要 — 自动抓取、渲染、推送至 GitHub Pages。
+中文 AI 媒体阅读器和 AI Daily 历史归档。旧的日报生成、补跑和推送任务已停用。
 
 [打开页间 Verso](https://shujie-xu.github.io/ai-daily/reader/) · [日报首页](https://shujie-xu.github.io/ai-daily/) · [RSS 全文](https://shujie-xu.github.io/ai-daily/feed.xml) · [JSON Feed](https://shujie-xu.github.io/ai-daily/feed.json)
 
 ## 阅读与订阅
 
-RSS 每期一条，带全文、原文链接和固定期次地址。JSON Feed 每篇一条。两者保留最近 14 期，在页间首页点刊名，或从书架进入 AI Daily，即可按日期打开更早的日报。
+默认订阅机器之心、量子位、新智元和雷峰网。公网版在浏览器里读取前三家的 Wechat2RSS 公众号源和雷峰网官方 RSS。已有自定义书架保持原样，可在「添加订阅」中补选。AI Daily 只在书架保留存档，按日期可翻阅往期。
 
 页间支持 RSS、Atom、JSON Feed 及本地文件。首页按书架顺序展示各期刊最新一期和普通订阅最新一篇。进入订阅后，期刊可以翻期，普通订阅显示源内全部已加载的文章，按发布时间倒序排列。搜索覆盖已加载的文章。订阅、收藏和偏好保存在本机浏览器，可在书架导出 OPML 迁移订阅地址。网页直接请求源站，需要 HTTPS 和跨域许可。不能直连时可以导入文件快照。
 
 报道配图只取自当前订阅条目。支持 JSON Feed 的 `image` 与图片附件、RSS 和 Atom 的图片附件、Media RSS 原图与缩略图，以及 HTML 正文内的图片。正文保留图片和段落的先后顺序。没有图片或加载失败时直接排文字，不复用频道标志，也不请求原文页面补图。
+
+## 树莓派私网同步
+
+树莓派版直接读取量子位、新智元的公开 WordPress 正文、机器之心的 Wechat2RSS 全文和雷峰网的官方 RSS。服务启动时同步一次，之后每小时第 0、15、30、45 分钟同步，各源按原文链接去重并保留最近 60 篇。空响应或请求失败保留上一份快照。上游的发稿时间与书架显示的同步时间可能不同。
+
+只提取文字、文内图片和原文链接，不调用模型。原始图像先缓存封面再按需及后台补齐，单图上限 12 MiB，超出缓存范围的图片回退原网址。私网版和公网版按各自站点保存书架、收藏和阅读进度。
+
+服务使用 Node.js 22。先运行 `npm run feeds`，再用 `npx esbuild src/sync.mjs --bundle --platform=node --format=esm --target=node22 --outfile=tmp/sync.mjs` 构建。把 `tmp/sync.mjs`、`docs/core.mjs` 和 `docs/reader/` 放在同一私有工作目录下，从该目录运行 `node sync.mjs`。服务只监听 `127.0.0.1:8791`，通过 Tailscale Serve 的私网 HTTPS 访问 `/reader/`。四个 JSON Feed 的路径是 `/<key>.json`，key 见 `src/channels.mjs`。
+
+现有部署通过 `systemctl --user status verso-sync.service` 查看状态，使用 `journalctl --user -u verso-sync.service` 查看每轮日志。同步文件和图片缓存与公开站点分开存放。
 
 ## 给发布者
 
@@ -62,7 +72,9 @@ if (feed.format !== 'opml') {
 ## 架构
 
 ```
-config/sources.yaml          ← 所有数据源、RSS 地址、搜索维度
+src/channels.mjs             ← 内置订阅和同步快照
+src/sync.mjs                 ← 私网同步与图片缓存
+config/sources.yaml          ← 旧日报的数据源与搜索维度
 config/prompts/daily-run.md  ← agent 日常运行入口提示词
 src/fetch/                   ← 数据抓取脚本
 src/pipeline/                ← 合并、去重、清理

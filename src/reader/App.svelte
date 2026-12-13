@@ -1,9 +1,8 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { syncInterval } from '../channels.mjs';
   import { latest, layout, normalize, edition } from '../core.mjs';
-  import { brand, daily, publications, archive as dailyArchive, synced, get, save, stamp, format, readFeed, errorMessage, exportList, photo, originalImage } from './library.js';
+  import { brand, daily, publications, archive as dailyArchive, feedURL, subscriptions, publicationTime, get, save, stamp, format, readFeed, errorMessage, exportList, photo } from './library.js';
   import Icon from './Icon.svelte';
   import Reader from './Reader.svelte';
   import Manage from './Manage.svelte';
@@ -13,7 +12,7 @@
   const feeds = new SvelteMap();
   const stored = get('sources', null);
   const defaults = !stored || (stored.length===1 && stored[0].url===daily && stored[0].name==='AI Daily');
-  let sources = $state.raw(defaults ? [...publications, dailyArchive] : stored);
+  let sources = $state.raw(defaults ? [...publications, dailyArchive] : subscriptions(stored));
   let saved = $state.raw(get('saved', []));
   let dark = $state(get('dark', matchMedia('(prefers-color-scheme:dark)').matches));
   let compact = $state(get('compact', false));
@@ -23,7 +22,7 @@
   let loading = $state(true), archive = $state.raw([]), past = $state.raw(null);
   const date = new URL(location.href).searchParams.get('date');
   const initialRoute = (/^\d{4}-\d\d-\d\d$/.test(date) ? {tab:'订阅',url:daily,date} : history.state?.tab ? history.state : {tab:'首页'});
-  let route = $state.raw({tab:initialRoute.tab,url:initialRoute.url,date:initialRoute.date,query:initialRoute.query});
+  let route = $state.raw({tab:initialRoute.tab,url:feedURL(initialRoute.url),date:initialRoute.date,query:initialRoute.query});
   let tab = $derived(route.tab);
   let active = $derived(tabs.indexOf(tab==='订阅'?'书架':tab));
   let selected = $derived(sources.find(s => s.url === route.url) || (route.url === daily && {name:'AI Daily',url:daily}));
@@ -31,7 +30,7 @@
   let shelf = $derived(sources.map(s => {
     const feed = feeds.get(s.url);
     const plan = latest(feed?.items || []);
-    return {...s, plan, first:plan.sections[0]?.items[0], error:feed?.error, synced:feed?.synced};
+    return {...s, plan, first:plan.sections[0]?.items[0], error:feed?.error};
   }));
   let results = $derived(tab === '搜索' && query.trim()
     ? layout(sources.flatMap(s => feeds.get(s.url)?.items || []), {query:query.trim()}) : null);
@@ -156,10 +155,8 @@
   onMount(()=>{
     if (!history.state?.reading) history.replaceState(route,'');
     refresh('initial');
-    if (!synced) return;
     function check() {
-      const afterSync = Math.floor((Date.now()-45000)/syncInterval)*syncInterval + 45000;
-      if (!document.hidden && !loading && lastRefresh<afterSync) refresh('auto');
+      if (!document.hidden && !loading && lastRefresh<publicationTime()) refresh('auto');
     }
     const interval = setInterval(check, 30000);
     document.addEventListener('visibilitychange',check);
@@ -225,13 +222,12 @@
             {@const image=s.first && photo(s.first)}
             <div class="source">
               <button class="source-link" onclick={()=>go('订阅',s.url)}>
-                {#if image}<img alt="" src={image} onerror={e=>{if (!originalImage(e.target)) e.target.hidden=true}}/>{/if}
-                <span><strong>{s.name}</strong><small>{#if s.synced}{new Date(s.synced).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} 同步 · {/if}{s.first?.title || (s.local?'本地文件':new URL(s.url).host)}</small></span>
+                {#if image}<img alt="" src={image} onerror={e=>{e.target.hidden=true}}/>{/if}
+                <span><strong>{s.name}</strong><small>{s.first?.title || (s.local?'本地文件':new URL(s.url).host)}</small></span>
                 {#if stamp(s.first)}<small>{format(stamp(s.first),{month:'long',day:'numeric'})}</small>{/if}
               </button>
               <button aria-label="管理订阅" onclick={()=>manage={kind:'管理订阅',i}}><Icon name="more"/></button>
-              {#if s.error}<p class="warn">{s.error}</p>
-              {:else if s.synced && Date.now()-s.synced>2*syncInterval+60000}<p class="warn">同步延迟 · {new Date(s.synced).toLocaleString('zh-CN')}</p>{/if}
+              {#if s.error}<p class="warn">{s.error}</p>{/if}
             </div>
           {/each}
         </div>

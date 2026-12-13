@@ -6,21 +6,23 @@
 
 ## 阅读与订阅
 
-默认订阅机器之心、量子位、新智元和雷峰网。公网版在浏览器里读取前三家的 Wechat2RSS 公众号源和雷峰网官方 RSS。已有自定义书架保持原样，可在「添加订阅」中补选。AI Daily 只在书架保留存档，按日期可翻阅往期。
+默认订阅机器之心、量子位、新智元和雷峰网。四家媒体的全文订阅从 GitHub Pages 加载，阅读无需连接树莓派。已有自定义书架保持原样，可在「添加订阅」中补选。AI Daily 只在书架保留存档，按日期可翻阅往期。
 
-页间支持 RSS、Atom、JSON Feed 及本地文件。首页按书架顺序展示各期刊最新一期和普通订阅最新一篇。进入订阅后，期刊可以翻期，普通订阅显示源内全部已加载的文章，按发布时间倒序排列。搜索覆盖已加载的文章。订阅、收藏和偏好保存在本机浏览器，可在书架导出 OPML 迁移订阅地址。网页直接请求源站，需要 HTTPS 和跨域许可。不能直连时可以导入文件快照。
+页间支持 RSS、Atom、JSON Feed 及本地文件。首页按书架顺序展示各期刊最新一期和普通订阅最新一篇。进入订阅后，期刊可以翻期，普通订阅显示源内全部已加载的文章，按发布时间倒序排列。搜索覆盖已加载的文章。订阅、收藏和偏好保存在本机浏览器，可在书架导出 OPML 迁移订阅地址。用户另行添加的远程订阅由浏览器直接请求，需要 HTTPS 和跨域许可。不能直连时可以导入文件快照。
 
 报道配图只取自当前订阅条目。支持 JSON Feed 的 `image` 与图片附件、RSS 和 Atom 的图片附件、Media RSS 原图与缩略图，以及 HTML 正文内的图片。正文保留图片和段落的先后顺序。没有图片或加载失败时直接排文字，不复用频道标志，也不请求原文页面补图。
 
-## 树莓派私网同步
+## 树莓派同步到 GitHub Pages
 
-树莓派版直接读取量子位、新智元的公开 WordPress 正文、机器之心的 Wechat2RSS 全文和雷峰网的官方 RSS。服务启动时同步一次，之后每小时第 0、15、30、45 分钟同步，各源按原文链接去重并保留最近 60 篇。空响应或请求失败保留上一份快照。上游的发稿时间与书架显示的同步时间可能不同。
+树莓派每小时第 0、15、30、45 分钟读取机器之心的 Wechat2RSS 全文、量子位和新智元的公开 WordPress 正文，以及雷峰网官方 RSS。各源按原文链接去重，保留最近 60 篇。空响应或请求失败保留该源上次成功的内容。上游可能延迟发稿。
 
-只提取文字、文内图片和原文链接，不调用模型。原始图像先缓存封面再按需及后台补齐，单图上限 12 MiB，超出缓存范围的图片回退原网址。私网版和公网版按各自站点保存书架、收藏和阅读进度。
+`gh-pages` 分支的 `docs/channels/<key>.json` 是公开的 JSON Feed，key 见 `src/channels.mjs`。订阅保留原文、图片顺序和原文链接，不调用模型。长期有效的图片使用原站地址。量子位文章内使用头条临时地址的图片在有效时保存原文件，单图上限 12 MiB。对应文章退出订阅后移除当前站点的图片副本，Git 历史仍会保留已发布内容。请勿在此目录加入私有订阅或个人数据。
 
-服务使用 Node.js 22。先运行 `npm run feeds`，再用 `npx esbuild src/sync.mjs --bundle --platform=node --format=esm --target=node22 --outfile=tmp/sync.mjs` 构建。把 `tmp/sync.mjs`、`docs/core.mjs` 和 `docs/reader/` 放在同一私有工作目录下，从该目录运行 `node sync.mjs`。服务只监听 `127.0.0.1:8791`，通过 Tailscale Serve 的私网 HTTPS 访问 `/reader/`。四个 JSON Feed 的路径是 `/<key>.json`，key 见 `src/channels.mjs`。
+每轮只提交有变化的订阅和关联图片。页间打开时读取当前版本，在每个整刻过两分钟检查更新，后台标签页回到前台时补查。实际可见时间还取决于 Pages 部署及缓存。
 
-现有部署通过 `systemctl --user status verso-sync.service` 查看状态，使用 `journalctl --user -u verso-sync.service` 查看每轮日志。同步文件和图片缓存与公开站点分开存放。
+同步程序需要 Node.js 22 和 Git。用 `npx esbuild src/sync.mjs --bundle --platform=node --format=esm --target=node22 --outfile=tmp/publish.mjs` 构建。将构建产物放在树莓派专用的 `gh-pages` 克隆目录外，从该克隆根目录运行 `node ../publish.mjs`。发布账号需有推送该分支的权限。可用稀疏检出，只检出 `docs/channels`。
+
+现有部署用 `systemctl --user list-timers verso-sync.timer` 查看下次运行时间，用 `journalctl --user -u verso-sync.service` 查看每轮日志。
 
 ## 给发布者
 
@@ -73,7 +75,7 @@ if (feed.format !== 'opml') {
 
 ```
 src/channels.mjs             ← 内置订阅和同步快照
-src/sync.mjs                 ← 私网同步与图片缓存
+src/sync.mjs                 ← 同步原文和临时图片到 GitHub Pages
 config/sources.yaml          ← 旧日报的数据源与搜索维度
 config/prompts/daily-run.md  ← agent 日常运行入口提示词
 src/fetch/                   ← 数据抓取脚本
@@ -88,7 +90,7 @@ tmp/                         ← 中间产物（不提交）
 docs/                        ← 静态站点输出（gh-pages 分支，不在 main）
 ```
 
-## 目录结构
+## 旧日报目录结构
 
 ```
 ai-daily/
@@ -118,7 +120,7 @@ ai-daily/
 └── package.json
 ```
 
-## 常见改动去哪改
+## 旧日报配置
 
 | 需要改什么 | 改哪个文件 |
 |---|---|
@@ -129,7 +131,7 @@ ai-daily/
 | 修改 agent 日常提示词 | `config/prompts/daily-run.md` |
 | 修改搜索参数（深度、时间窗口） | `config/sources.yaml` → `search_api` |
 
-## 本地运行
+## 本地运行旧日报
 
 ```bash
 cp .env.example .env        # 填入 API keys

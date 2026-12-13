@@ -1,6 +1,6 @@
 <script>
   import { SvelteSet } from 'svelte/reactivity';
-  import { daily, host, stamp, format, language, headline, photo, summary, originalImage } from './library.js';
+  import { daily, host, stamp, format, language, headline, photo, summary } from './library.js';
   import Icon from './Icon.svelte';
 
   let {plan,source,query,dates,enter,changeIssue,rss,open,marks,bookmark,compact} = $props();
@@ -31,7 +31,7 @@
   <article lang={language(title)} class:lead={cover} class:plain={!image || missing.has(image)}>
     <button class="story" onclick={()=>open(all,all.indexOf(a))}>
       {#if image && !missing.has(image)}
-        <span class="frame"><img src={image} loading={cover?'eager':'lazy'} alt="" decoding="async" onerror={e=>{if (!originalImage(e.target)) missing.add(image)}}/></span>
+        <span class="frame"><img src={image} loading={cover?'eager':'lazy'} alt="" decoding="async" onerror={()=>missing.add(image)}/></span>
       {/if}
       <span class="copy">
         {#if a.category}<span class="category">{a.category}</span>{/if}

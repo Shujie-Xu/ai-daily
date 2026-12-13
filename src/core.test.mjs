@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { snapshot } from './channels.mjs';
+import { publicImage, snapshot } from './channels.mjs';
 import { extractArticle } from './fetch/parallel.js';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
@@ -206,4 +206,15 @@ test('sync updates a URL in place, keeps history bounded and refuses empty snaps
   assert.equal(second.items[0].content_html,'更新原文');
   assert.equal(second.items[0].image,undefined);
   assert.throws(()=>snapshot('新闻',[],first.items));
+});
+
+test('public snapshots are stable across polls and use publisher image URLs', () => {
+  const first = snapshot('新闻',items);
+  assert.equal(JSON.stringify(snapshot('新闻',items,first.items)),JSON.stringify(first));
+  const src = 'https://mmbiz.qpic.cn/a/0?wx_fmt=png&x=1';
+  const proxy = 'https://wechat2rss.xlab.app/img-proxy/?u=';
+  assert.equal(publicImage(proxy+encodeURIComponent(src)),src);
+  assert.equal(publicImage(proxy+'https://other.example/x'),proxy+'https://other.example/x');
+  assert.equal(publicImage('https://i.qbitai.com/wp-content/a.png'),'https://www.qbitai.com/wp-content/a.png');
+  assert.equal(publicImage('https://other.example/image.jpg'),'https://other.example/image.jpg');
 });

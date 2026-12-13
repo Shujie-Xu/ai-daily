@@ -1,12 +1,31 @@
 import { parseSubscription, exportOPML } from '../core.mjs';
-import { channels } from '../channels.mjs';
+import { channels, syncInterval } from '../channels.mjs';
 
 export const brand = document.querySelector('meta[name=application-name]').content;
 export const daily = document.querySelector('link[type="application/feed+json"]').href;
-export const synced = document.documentElement.hasAttribute('data-sync');
-export const publications = channels.map(({name,url,key})=>({
-  name, url:synced ? new URL('../'+key+'.json',location.href).href : url,
+export const publications = channels.map(({name,key})=>({
+  name, url:new URL('channels/'+key+'.json',daily).href,
 }));
+
+export function feedURL(url) {
+  const i = channels.findIndex(c=>c.url===url);
+  return i<0 ? url : publications[i].url;
+}
+export function subscriptions(list) {
+  const unique = new Map();
+  for (const source of list) {
+    const url = feedURL(source.url);
+    if (!unique.has(url)) unique.set(url,{...source,url});
+  }
+  return [...unique.values()];
+}
+
+// Give Pages time to deploy before rolling the browser cache key.
+export function publicationTime(now = Date.now()) {
+  const delay = 120000;
+  return Math.floor((now-delay)/syncInterval)*syncInterval + delay;
+}
+
 export const archive = {url:daily,name:'AI Daily · 存档'};
 export const format = (time, opts) => new Date(time).toLocaleDateString('zh-CN', opts);
 export const stamp = a => a?.date ? a.date+'T12:00:00' : a?.time;
@@ -29,16 +48,6 @@ export function http(value) {
     if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url.href;
   } catch {}
   return '';
-}
-
-export function originalImage(img) {
-  if (!synced) return false;
-  const src = new URL(img.src);
-  if (src.origin!==location.origin || src.pathname!=='/image') return false;
-  const original = http(src.searchParams.get('url'));
-  if (!original || new URL(original).origin===location.origin) return false;
-  img.src = original;
-  return true;
 }
 
 export function language(text) {
@@ -65,19 +74,11 @@ export function errorMessage(e) {
 }
 export async function readFeed(source, file) {
   if (file) return parseSubscription(await file.text(), source);
-  const response = await fetch(source, {credentials:'omit', cache:'no-cache', signal:AbortSignal.timeout(15000)});
+  const url = new URL(source);
+  if (publications.some(p=>p.url===url.href)) url.searchParams.set('v',publicationTime());
+  const response = await fetch(url, {credentials:'omit', cache:'no-cache', signal:AbortSignal.timeout(15000)});
   if (!response.ok) throw Error(`订阅请求失败（HTTP ${response.status}）`);
-  const text = await response.text();
-  const feed = parseSubscription(text, source, response.url);
-  if (synced && publications.some(p=>p.url===source)) {
-    const stamp = Date.parse(response.headers.get('Last-Modified'));
-    if (stamp) feed.synced = stamp;
-    const cache = url => new URL('/image?url='+encodeURIComponent(url),location.href).href;
-    for (const item of feed.items) {
-      if (item.image) item.image = cache(item.image);
-      for (const m of item.media) if (m.type==='image') m.url = cache(m.url);
-    }
-  }
+  const feed = parseSubscription(await response.text(), source, response.url);
   if (feed.format === 'opml') throw Error('请用文件导入 OPML 订阅列表');
   return feed;
 }

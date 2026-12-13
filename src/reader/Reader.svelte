@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { article } from '../core.mjs';
-  import { get, save, host, photo, summary, headline, stamp, format, language, originalImage } from './library.js';
+  import { get, save, host, photo, summary, headline, stamp, format, language } from './library.js';
   import Icon from './Icon.svelte';
   let {items, i, quick, close, marks, bookmark, move} = $props();
   let index = $state(untrack(()=>i)), brief = $state(untrack(()=>quick)), settings = $state(false);
@@ -178,7 +178,7 @@
   <button class="photo" aria-label="查看原图" onclick={e=>enlarge(e.currentTarget.querySelector('img').src)}>
     <img draggable="false" src={url} alt={alt||''}
       onload={e=>e.currentTarget.closest('.digest')?.style.setProperty('--art','url('+JSON.stringify(e.currentTarget.currentSrc)+')')}
-      onerror={e=>{if (!originalImage(e.target)) e.target.parentElement.hidden=true}}/>
+      onerror={e=>{e.target.parentElement.hidden=true}}/>
   </button>
 {/snippet}
 

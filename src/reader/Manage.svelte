@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { daily, publications, archive, http, errorMessage, readFeed } from './library.js';
+  import { daily, publications, archive, feedURL, subscriptions, http, errorMessage, readFeed } from './library.js';
   import Icon from './Icon.svelte';
   let {kind,i,sources,store,feeds,close} = $props();
   const source = $derived(sources[i]);
@@ -17,12 +17,13 @@
     warning = '';
     busy = true;
     try {
+      address = feedURL(address);
       if (!address) throw Error('请输入有效的订阅地址');
       if (sources.some(s=>s.url===address)) throw Error('该来源已在书架中');
       const feed = await readFeed(address,file);
       if (!panel?.open) return;
       if (feed.format==='opml') {
-        imports = feed.sources.filter(f=>!sources.some(s=>s.url===f.url));
+        imports = subscriptions(feed.sources).filter(f=>!sources.some(s=>s.url===f.url));
         if (!imports.length) throw Error('没有可添加的新订阅');
       } else {
         feeds.set(address,feed);

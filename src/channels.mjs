@@ -7,6 +7,14 @@ export const channels = [
 
 export const syncInterval = 15 * 60 * 1000;
 
+export function publicImage(src) {
+  if (src.startsWith('https://wechat2rss.xlab.app/img-proxy/')) {
+    const original = new URL(src).searchParams.get('u');
+    if (original?.startsWith('https://mmbiz.qpic.cn/')) return original;
+  }
+  return src.replace('https://i.qbitai.com/wp-content/', 'https://www.qbitai.com/wp-content/');
+}
+
 const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 
 // Only emit text and the article's inline images. Never serve publisher scripts or page markup.
@@ -22,7 +30,6 @@ function feedItem(a) {
     id:a.url, url:a.url, title:a.title, date_published:new Date(a.time).toISOString(),
     content_html:content + escape(a.body.slice(offset)).replaceAll('\n','<br>'), image:a.image || undefined,
     summary:a.summary !== a.body ? a.summary : undefined, tags:a.category ? [a.category] : [],
-    _images: images.map(m=>m.url),
   };
 }
 
@@ -32,5 +39,5 @@ export function snapshot(title, articles, previous = []) {
   const merged = new Map();
   for (const a of [...latest,...previous]) if (!merged.has(a.url)) merged.set(a.url,a);
   const items = [...merged.values()].sort((a,b)=>b.date_published.localeCompare(a.date_published)).slice(0,60);
-  return {version:'https://jsonfeed.org/version/1.1',title,language:'zh-CN',_synced:new Date().toISOString(),items};
+  return {version:'https://jsonfeed.org/version/1.1',title,language:'zh-CN',items};
 }

@@ -1,15 +1,13 @@
-import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { normalize, parseSubscription } from './core.mjs';
 import { readHTML } from './formats.mjs';
-import { channels, snapshot, syncInterval } from './channels.mjs';
+import { channels, publicImage, snapshot } from './channels.mjs';
 
-const feeds = new Map();
-const allowed = new Map();
-const pending = new Map();
-const hash = url => createHash('sha256').update(url).digest('hex');
-const imageHosts = new Set(['wechat2rss.xlab.app','static.leiphone.com','aiera.com.cn','i.qbitai.com','www.qbitai.com','mp.toutiao.com']);
+const dir = 'docs/channels';
+const site = 'https://shujie-xu.github.io/ai-daily/channels/';
+const git = (...args) => execFileSync('git',args,{encoding:'utf8',timeout:180000}).trim();
 
 async function download(url, referer) {
   const response = await fetch(url, {
@@ -40,128 +38,78 @@ async function replace(path, data) {
   await rename(path+'.tmp',path);
 }
 
+// Only images with temporary access codes need a copy on Pages.
+const media = new Map();
+async function preserve(src, referer) {
+  if (!src.startsWith('https://mp.toutiao.com/mp/agw/article_material/open_image/get?')) return publicImage(src);
+  const key = createHash('sha256').update(src).digest('hex');
+  if (!media.has(key)) {
+    const response = await download(src,referer);
+    const ext = response.headers.get('content-type')?.match(/^image\/(png|jpeg|gif|webp|avif)\b/i)?.[1];
+    if (!ext) return '';
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      if ((size+=chunk.length)>12*1024*1024) throw Error('Image too large');
+      chunks.push(chunk);
+    }
+    if (!size) return '';
+    const file = key+'.'+ext.toLowerCase();
+    await replace(dir+'/'+file,Buffer.concat(chunks));
+    media.set(key,file);
+  }
+  return site+media.get(key);
+}
+
 async function update(channel) {
-  const feed = snapshot(channel.name, await articles(channel), feeds.get(channel.key)?.items);
-  await replace(channel.key+'.json', JSON.stringify(feed));
-  feeds.set(channel.key,feed);
-  indexImages();
-  console.log(channel.name, feed.items.length, 'articles at',feed._synced);
-}
-
-function indexImages() {
-  allowed.clear();
-  for (const feed of feeds.values()) for (const a of feed.items) {
-    for (const src of a._images) {
-      const url = URL.parse(src);
-      if (url?.protocol==='https:' && !url.port && !url.username && !url.password && imageHosts.has(url.hostname)) allowed.set(src,a.url);
+  const path = dir+'/'+channel.key+'.json';
+  const previous = await readFile(path,'utf8').catch(e=>{
+    if (e.code!=='ENOENT') throw e;
+    return '';
+  });
+  const items = await articles(channel);
+  let missing = 0;
+  for (const item of items) {
+    for (const m of item.media) {
+      if (m.type!=='image') continue;
+      const src = m.url;
+      const image = await preserve(src,item.url).catch(()=> '');
+      if (item.image===src) item.image = image;
+      if (!image) missing++;
+      m.url = image;
     }
+    item.media = item.media.filter(m=>m.url);
+    item.image ||= item.media.find(m=>m.type==='image')?.url || '';
   }
+  const feed = snapshot(channel.name, items, previous ? JSON.parse(previous).items : []);
+  const data = JSON.stringify(feed);
+  if (previous!==data) await replace(path,data);
+  console.log(channel.name,feed.items.length,'articles,',missing,'unavailable images',previous===data?'unchanged':'updated');
 }
 
-async function image(src) {
-  const path = 'images/'+hash(src);
-  try { return await readFile(path); }
-  catch (e) { if (e.code!=='ENOENT') throw e; }
-  const source = new URL(src);
-  const original = source.origin==='https://wechat2rss.xlab.app' && URL.parse(source.searchParams.get('u'));
-  const target = original?.origin==='https://mmbiz.qpic.cn' && !original.username && !original.password ? original.href : src;
-  const response = await download(target,allowed.get(src));
-  const type = response.headers.get('content-type')?.split(';')[0] || '';
-  if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) throw Error('Unsupported image');
-  let length = 0;
-  const chunks = [Buffer.from(type+'\n')];
-  for await (const chunk of response.body) {
-    if ((length+=chunk.length)>12*1024*1024) throw Error('Image too large');
-    chunks.push(chunk);
-  }
-  if (!length) throw Error('Empty image');
-  const data = Buffer.concat(chunks);
-  await replace(path,data);
-  return data;
+git('pull','--rebase','--autostash','origin','gh-pages');
+await mkdir(dir,{recursive:true});
+for (const file of await readdir(dir)) {
+  const match = file.match(/^([a-f0-9]{64})\.(png|jpeg|gif|webp|avif)$/);
+  if (match) media.set(match[1],file);
 }
+await Promise.all(channels.map(channel=>update(channel).catch(e=>{
+  console.error(channel.name,e.message);
+  process.exitCode = 1;
+})));
 
-function cached(src) {
-  if (!pending.has(src)) pending.set(src,image(src).finally(()=>pending.delete(src)));
-  return pending.get(src);
+const feeds = await Promise.all(channels.map(c=>readFile(dir+'/'+c.key+'.json','utf8')));
+const publish = channels.map(c=>dir+'/'+c.key+'.json');
+for (const file of media.values()) {
+  if (feeds.some(text=>text.includes(site+file))) publish.push(dir+'/'+file);
+  else await unlink(dir+'/'+file);
 }
-
-async function sync() {
-  await Promise.all(channels.map(c=>update(c).catch(e=>console.error(c.name,e.message))));
-  const existing = new Set(await readdir('images'));
-  const keep = new Set(Array.from(allowed.keys(),hash));
-  for (const file of existing) {
-    if (/^[a-f0-9]{64}$/.test(file) && !keep.has(file)) await unlink('images/'+file);
-  }
-
-  // Cache covers first, then fill in the rest without delaying the next poll.
-  const covers = [...feeds.values()].flatMap(f=>f.items.map(a=>a.image));
-  const queue = [...new Set([...covers,...allowed.keys()])].filter(src=>allowed.has(src) && !existing.has(hash(src)));
-  const deadline = Math.ceil(Date.now()/syncInterval)*syncInterval - 35000;
-  let failed = 0;
-  async function fill() {
-    while (queue.length && Date.now()<deadline) {
-      try { await cached(queue.shift()); }
-      catch { failed++; }
-    }
-  }
-  await Promise.all([fill(),fill()]);
-  console.log('Images:',allowed.size,'referenced,',failed,'unavailable,',queue.length,'pending');
+git('add','--update','--',dir);
+git('add','--',...publish);
+if (git('diff','--cached','--name-only','--',dir)) {
+  git('commit','--only','-m','Update Verso publications','--',dir);
 }
-
-await mkdir('images',{recursive:true});
-for (const c of channels) {
-  try { feeds.set(c.key, JSON.parse(await readFile(c.key+'.json','utf8'))); }
-  catch (e) { if (e.code!=='ENOENT') console.error(c.name,e.message); }
+if (git('rev-parse','HEAD')!==git('rev-parse','origin/gh-pages')) {
+  git('push','origin','HEAD:gh-pages');
+  console.log('Published',git('rev-parse','--short','HEAD'));
 }
-indexImages();
-
-const files = new Map([
-  ['/reader/','text/html; charset=utf-8'], ['/core.mjs','text/javascript'],
-  ['/reader/app.js','text/javascript'], ['/reader/style.css','text/css'],
-  ['/reader/mark.svg','image/svg+xml'], ['/reader/touch.png','image/png'],
-]);
-
-createServer(async (req,res)=>{
-  const url = URL.parse(req.url,'http://localhost');
-  if (!url) return res.writeHead(400).end();
-  const {pathname,searchParams} = url;
-  res.setHeader('Cross-Origin-Resource-Policy','same-origin');
-  res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Cache-Control','no-cache');
-  if (!['GET','HEAD'].includes(req.method)) return res.writeHead(405).end();
-  if (pathname==='/' || pathname==='/reader') return res.writeHead(302,{Location:'/reader/'}).end();
-  if (files.has(pathname)) {
-    try {
-      const data = pathname==='/reader/' ? (await readFile('reader/index.html','utf8'))
-        .replace('<html ', '<html data-sync ')
-        .replaceAll('href="../feed.', 'href="https://shujie-xu.github.io/ai-daily/feed.')
-        : await readFile(pathname.slice(1));
-      return res.writeHead(200,{'Content-Type':files.get(pathname)}).end(data);
-    } catch { return res.writeHead(503).end(); }
-  }
-  const channel = channels.find(c=>pathname==='/'+c.key+'.json');
-  if (channel) {
-    const feed = feeds.get(channel.key);
-    if (!feed) return res.writeHead(503).end();
-    const modified = new Date(feed._synced).toUTCString();
-    res.setHeader('Last-Modified',modified);
-    if (req.headers['if-modified-since']===modified) return res.writeHead(304).end();
-    return res.writeHead(200,{'Content-Type':'application/feed+json; charset=utf-8'}).end(JSON.stringify(feed,(k,v)=>k==='_images' ? undefined : v));
-  }
-  const src = searchParams.get('url');
-  if (pathname!=='/image' || !allowed.has(src)) return res.writeHead(404).end();
-  try {
-    const data = await cached(src);
-    const split = data.indexOf(10);
-    res.writeHead(200,{'Content-Type':data.toString('ascii',0,split),'Cache-Control':'private, max-age=86400'}).end(data.subarray(split+1));
-  } catch { res.writeHead(302,{Location:src}).end(); }
-}).listen(8791,'127.0.0.1');
-
-let running = false;
-function tick() {
-  setTimeout(tick, syncInterval - Date.now()%syncInterval);
-  if (running) return;
-  running = true;
-  sync().catch(console.error).finally(()=>running=false);
-}
-tick();
